@@ -46,7 +46,7 @@ The current intake page supports numeric level IDs and GDBrowser level links. Cr
 3. Create GitHub repository secrets:
    - `SUPABASE_ACCESS_TOKEN`: Supabase personal access token, used only to deploy the Edge Function.
    - `SUPABASE_URL`: `https://ripiqfcdurmdwgawgbva.supabase.co`.
-   - `SUPABASE_SERVICE_ROLE_KEY`: Supabase secret API key; never expose it in frontend code.
+   - `SUPABASE_SECRET_KEY`: Supabase secret API key (`sb_secret_...`); never expose it in frontend code.
    - `IA_S3_ACCESS_KEY` and `IA_S3_SECRET_KEY`: Internet Archive S3 credentials.
 4. In GitHub repository Settings → Pages, select GitHub Actions as the source.
 5. The deployment workflows run on matching pushes or can be started manually from the Actions tab.
