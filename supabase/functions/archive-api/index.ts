@@ -1,0 +1,54 @@
+// Public intake API for GD Level Archive. Deploy as Supabase Edge Function "archive-api".
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+const cors={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, x-client-info, apikey, content-type","access-control-allow-methods":"POST, OPTIONS","content-type":"application/json; charset=utf-8","cache-control":"no-store"};
+const reply=(data:any,status=200)=>new Response(JSON.stringify(data),{status,headers:cors});
+const supabaseUrl=Deno.env.get("SUPABASE_URL")!;
+const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const db=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
+async function gdb(path:string){const r=await fetch("https://gdbrowser.com/api"+path);const t=await r.text();if(!r.ok)throw Error("GDBrowser returned HTTP "+r.status+": "+t.slice(0,160));try{return JSON.parse(t)}catch{throw Error("GDBrowser returned invalid JSON.")}}
+async function normalizeInput(v:string){
+ let id=v.trim();try{const u=new URL(id);if(!["gdbrowser.com","www.gdbrowser.com"].includes(u.hostname))throw Error();id=u.pathname.split("/").filter(Boolean).pop()||""}catch{}
+ if(!/^[0-9]{1,12}$/.test(id))throw Error("Only numeric level IDs and GDBrowser level links are supported.");
+ const d=await gdb("/level/"+encodeURIComponent(id));
+ return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
+}
+Deno.serve(async(req)=>{
+ if(req.method==="OPTIONS")return new Response(null,{headers:cors});
+ if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+ const url=new URL(req.url),path=url.pathname.replace(/\/$/,"");
+ try{
+  const raw=await req.text();if(raw.length>5_000_000)return reply({error:"Request is too large."},413);
+  let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
+  if(path.endsWith("/levels/check")){
+   if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>1000)return reply({error:"Supply between 1 and 1,000 level IDs."},400);
+   const ids=[...new Set(body.ids.map((x:any)=>String(x)))];if(ids.some((x:string)=>!/^[0-9]{1,12}$/.test(x)))return reply({error:"Invalid level ID."},400);
+   const known=new Set<string>();
+   for(let i=0;i<ids.length;i+=100){const {data,error}=await db.from("levels").select("level_id").in("level_id",ids.slice(i,i+100));if(error)throw error;for(const x of data||[])known.add(String(x.level_id))}
+   const {count,error}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");if(error)throw error;
+   return reply({checked:ids.length,known:[...known],queuePending:count||0,queueRemaining:Math.max(0,10000-(count||0))});
+  }
+  if(path.endsWith("/levels")){
+   if(!Array.isArray(body.levels)||!body.levels.length)return reply({error:"No level metadata was supplied."},400);
+   if(body.levels.length>100)return reply({error:"A request can contain up to 100 levels."},400);
+   const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
+   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip));const ipHash=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("");
+   const {data:rate,error:rateErr}=await db.rpc("consume_rate_limit",{p_ip_hash:ipHash,p_now:Date.now()});if(rateErr)throw rateErr;if(!rate)return reply({error:"Too many import batches. Wait a minute and try again."},429);
+   const normalized=[];const seen=new Set<string>();
+   for(const input of body.levels){if(!input||typeof input!=="object")continue;let d:any=input;if(!/^[0-9]{1,12}$/.test(String(d.id||"")))continue;
+    const id=String(d.id);if(seen.has(id))continue;seen.add(id);
+    const likes=Number(d.likes||0);if(!Number.isFinite(likes))return reply({error:"Invalid like count for level "+id+"."},400);
+    const meta={name:String(d.name||d.title||"").slice(0,500),author:String(d.author||"").slice(0,200),description:String(d.description||"").slice(0,4000),playerID:String(d.playerID||"").slice(0,32),accountID:String(d.accountID||"").slice(0,32),difficulty:String(d.difficulty||"").slice(0,40),length:String(d.length||"").slice(0,20),stars:Number.isFinite(Number(d.stars))?Number(d.stars):0,gameVersion:String(d.gameVersion||"").slice(0,20),uploadDate:String(d.uploadDate||"").slice(0,100)};
+    normalized.push({level_id:id,source_url:"https://gdbrowser.com/"+id,status:"pending",submitted_at:Date.now(),title:meta.name||null,likes:Math.trunc(d.likes<0?-Math.abs(likes):likes),metadata_json:meta});
+   }
+   if(!normalized.length)return reply({error:"No valid level metadata was supplied."},400);
+   const ids=normalized.map(x=>x.level_id),existing=new Set<string>();
+   for(let i=0;i<ids.length;i+=100){const {data,error}=await db.from("levels").select("level_id").in("level_id",ids.slice(i,i+100));if(error)throw error;for(const x of data||[])existing.add(String(x.level_id))}
+   const fresh=normalized.filter(x=>!existing.has(x.level_id));
+   const {count,error:countErr}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");if(countErr)throw countErr;
+   const available=Math.max(0,10000-(count||0)),batch=fresh.slice(0,available),deferred=fresh.length-batch.length;
+   let saved=0;if(batch.length){const {data,error}=await db.from("levels").upsert(batch,{onConflict:"level_id",ignoreDuplicates:true}).select("level_id");if(error)throw error;saved=data?.length||0}
+   return reply({saved,duplicates:normalized.length-fresh.length,deferred,message:"Added "+saved+" new level(s); skipped "+(normalized.length-fresh.length)+" already known; deferred "+deferred+" because the queue is full."});
+  }
+  return reply({error:"Not found."},404);
+ }catch(e){console.error("archive-api",e);return reply({error:String(e?.message||e).slice(0,350)},502)}
+});
