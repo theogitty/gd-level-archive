@@ -1,7 +1,7 @@
 // Hourly Internet Archive uploader. Runs on GitHub Actions (Node 22).
-const base=process.env.SUPABASE_URL, key=process.env.SUPABASE_SERVICE_ROLE_KEY;
+const base=process.env.SUPABASE_URL, key=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
 const access=process.env.IA_S3_ACCESS_KEY, secret=process.env.IA_S3_SECRET_KEY;
-if(!base||!key||!access||!secret)throw Error("Missing required repository secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, IA_S3_ACCESS_KEY, IA_S3_SECRET_KEY.");
+if(!base||!key||!access||!secret)throw Error("Missing required repository secrets: SUPABASE_URL, SUPABASE_SECRET_KEY, IA_S3_ACCESS_KEY, IA_S3_SECRET_KEY.");
 const headers={apikey:key,authorization:"Bearer "+key,"content-type":"application/json"};
 async function rest(path,opts={}){const r=await fetch(base+"/rest/v1/"+path,{...opts,headers:{...headers,...opts.headers}});const t=await r.text();if(!r.ok)throw Error("Supabase REST "+r.status+": "+t.slice(0,300));return t?JSON.parse(t):null}
 async function patch(id,data){await rest("levels?level_id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify(data)})}
