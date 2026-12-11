@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>GD Level Archive</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b0b0e;color:#f2f2f5}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}main{width:min(100%,600px)}header{display:flex;justify-content:flex-end;margin-bottom:24px}a{color:#aaa;text-decoration:none;font-size:13px}a:hover{color:white}textarea{width:100%;min-height:170px;resize:vertical;border:1px solid #34343d;border-radius:12px;background:#15151b;color:#f4f4f6;padding:16px;font:inherit;line-height:1.5}button{margin-top:12px;border:0;border-radius:9px;background:#eee;color:#111;padding:11px 18px;font-weight:700;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.note{font-size:12px;color:#777;line-height:1.6;margin-top:24px}
+</style></head><body><main><header><a href="https://archive.org/details/@myjunkarchive" target="_blank" rel="noopener">Internet Archive profile</a></header>
+<h1>GD Level Archive</h1><p>Paste Geometry Dash level IDs or GDBrowser level links, one per line.</p>
+<form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262"></textarea><div style="text-align:right"><button id="submit">Add levels</button></div><p id="status" role="status" aria-live="polite"></p></form>
+<p class="note">Known level IDs are skipped. The hourly archive job processes up to 15 highest-liked pending levels. Creator-profile and in-game list imports are not yet enabled in this replacement frontend. Boomlings may currently reject download requests with HTTP 403; blocked requests are reported and are not marked as archived.</p>
+</main><script>
+const API="https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
+const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
+form.addEventListener("submit",async e=>{e.preventDefault();button.disabled=true;status.textContent="Checking submitted IDs…";
+try{
+ const ids=[...new Set(field.value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean).map(x=>{try{const u=new URL(x);return u.hostname.endsWith("gdbrowser.com")?u.pathname.split("/").filter(Boolean).pop():x}catch{return x}}))];
+ if(!ids.length)throw Error("Enter at least one level ID or GDBrowser link.");
+ if(ids.some(x=>!/^[0-9]{1,12}$/.test(x)))throw Error("Only numeric level IDs and GDBrowser level links are supported at this stage.");
+ const checked=await fetch(API+"/levels/check",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ids})});
+ const check=await checked.json();if(!checked.ok)throw Error(check.error||"Duplicate check failed.");
+ const known=new Set(check.known||[]),fresh=ids.filter(id=>!known.has(id));
+ if(!fresh.length){status.textContent="All "+ids.length+" level(s) are already in the archive queue or database.";return}
+ status.textContent="Fetching metadata for "+fresh.length+" new level(s)…";
+ const levels=[];
+ for(let i=0;i<fresh.length;i++){
+  const r=await fetch("https://gdbrowser.com/api/level/"+encodeURIComponent(fresh[i]));
+  if(!r.ok)throw Error("GDBrowser returned HTTP "+r.status+" for level "+fresh[i]+".");
+  const d=await r.json();levels.push({id:String(d.id||fresh[i]),name:d.name||"",title:d.name||"",likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),author:d.author||d.creator||"",description:d.description||"",playerID:d.playerID||"",accountID:d.accountID||"",difficulty:d.difficultyFace||d.difficulty||"",length:d.length||"",stars:Number(d.stars||0),gameVersion:d.gameVersion||"",uploadDate:d.uploadDate||d.uploaded||d.date||d.createdAt||""});
+ }
+ const sent=await fetch(API+"/levels",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({levels})});
+ const result=await sent.json();if(!sent.ok)throw Error(result.error||"Queue submission failed.");
+ status.textContent="Added "+result.saved+" level(s); skipped "+result.duplicates+" duplicates; deferred "+result.deferred+" because the queue is full.";
+}catch(err){status.textContent=err.message||String(err)}finally{button.disabled=false}
+});
+</script></body></html>
