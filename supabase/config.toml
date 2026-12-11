@@ -1,0 +1,4 @@
+project_id = "ripiqfcdurmdwgawgbva"
+
+[functions.archive-api]
+verify_jwt = false
