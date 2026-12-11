@@ -14,7 +14,7 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - [ ] Apply `supabase/rate-limit.sql` in the Supabase SQL Editor.
 - [ ] Add GitHub secret `SUPABASE_ACCESS_TOKEN` to allow automated Edge Function deployment.
 - [ ] Enable GitHub Pages using **Settings → Pages → Source: GitHub Actions**.
-- [ ] Add Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `IA_S3_ACCESS_KEY`, and `IA_S3_SECRET_KEY`.
+- [ ] Add Actions secrets `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `IA_S3_ACCESS_KEY`, and `IA_S3_SECRET_KEY`.
 - [ ] Deploy and test the Edge Function and frontend.
 - [ ] Verify a real `.gdlvl` upload and Internet Archive metadata.
 - [ ] Re-export/reconcile D1 changes immediately before cutover.
@@ -33,7 +33,7 @@ The current intake page supports numeric level IDs and GDBrowser level links. Cr
 
 - Keep the existing Cloudflare Worker and D1 unchanged until the replacement is verified and reconciled.
 - The 561-row export is a point-in-time snapshot.
-- Never commit credentials. GitHub Actions secrets are used for server-side uploader credentials. Supabase supplies its service-role key to Edge Functions as a built-in secret.
+- Never commit credentials. GitHub Actions secrets are used for server-side uploader credentials. Supabase supplies its secret API key to Edge Functions as a built-in secret.
 - The latest tested Boomlings requests returned HTTP 403. The uploader records the error and pauses the selected haul without marking levels archived. Hosting migration does not remove this upstream restriction.
 - The uploader preserves the existing `.gdlvl` plist field layout and Archive metadata convention: item title is only the level name; description is creator, level ID, difficulty, and source date separated by ` - `. If no date is available, it uses `Unknown date`; it does not invent a date.
 - A small Internet Archive S3 text-object test succeeded earlier, but a production `.gdlvl` upload and metadata verification remain untested.
@@ -46,7 +46,7 @@ The current intake page supports numeric level IDs and GDBrowser level links. Cr
 3. Create GitHub repository secrets:
    - `SUPABASE_ACCESS_TOKEN`: Supabase personal access token, used only to deploy the Edge Function.
    - `SUPABASE_URL`: `https://ripiqfcdurmdwgawgbva.supabase.co`.
-   - `SUPABASE_SERVICE_ROLE_KEY`: Supabase service-role key; never expose it in frontend code.
+   - `SUPABASE_SERVICE_ROLE_KEY`: Supabase secret API key; never expose it in frontend code.
    - `IA_S3_ACCESS_KEY` and `IA_S3_SECRET_KEY`: Internet Archive S3 credentials.
 4. In GitHub repository Settings → Pages, select GitHub Actions as the source.
 5. The deployment workflows run on matching pushes or can be started manually from the Actions tab.
