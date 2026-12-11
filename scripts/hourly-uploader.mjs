@@ -1,0 +1,45 @@
+// Hourly Internet Archive uploader. Runs on GitHub Actions (Node 22).
+const base=process.env.SUPABASE_URL, key=process.env.SUPABASE_SERVICE_ROLE_KEY;
+const access=process.env.IA_S3_ACCESS_KEY, secret=process.env.IA_S3_SECRET_KEY;
+if(!base||!key||!access||!secret)throw Error("Missing required repository secrets: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, IA_S3_ACCESS_KEY, IA_S3_SECRET_KEY.");
+const headers={apikey:key,authorization:"Bearer "+key,"content-type":"application/json"};
+async function rest(path,opts={}){const r=await fetch(base+"/rest/v1/"+path,{...opts,headers:{...headers,...opts.headers}});const t=await r.text();if(!r.ok)throw Error("Supabase REST "+r.status+": "+t.slice(0,300));return t?JSON.parse(t):null}
+async function patch(id,data){await rest("levels?level_id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify(data)})}
+const now=Date.now(),slot=Math.floor(now/3600000);
+const lock=await rest("hourly_runs?on_conflict=hour_slot",{method:"POST",headers:{"prefer":"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({hour_slot:slot,started_at:now,outcome:"running"})});
+if(!lock?.length){console.log("This hourly slot has already been processed.");process.exit(0)}
+try{
+ const pending=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at&status=eq.pending&order=likes.desc.nullslast,submitted_at.asc&limit=1000");
+ const count=pending.length, cooldown=Math.max(6,Math.ceil(count/15)+2),cutoff=Date.now()-cooldown*3600000;
+ const selected=pending.filter(x=>!x.last_checked_at||Number(x.last_checked_at)<=cutoff).slice(0,15);
+ if(!selected.length){await finish("empty");process.exit(0)}
+ const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
+ const lr=await fetch(limitUrl);const ld=await lr.json();if(!lr.ok||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit or rationing; no upload attempted.");process.exit(0)}
+ let uploaded=0,failed=0;
+ for(const row of selected){
+  const id=String(row.level_id),identifier="gd-level-archive-"+id;
+  try{
+   const md=await fetch("https://archive.org/metadata/"+identifier);
+   if(md.ok){const m=await md.json();const suffix="-"+id+".gdlvl";const prior=(m.files||[]).find(f=>typeof f.name==="string"&&(f.name.endsWith(suffix)||f.name===id+".gdlvl"));if(prior){await patch(id,{status:"uploaded",archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null});continue}}
+   const form=new URLSearchParams();form.set("secret","Wmfd2893gb7");form.set("levelID",id);
+   const gd=await fetch("https://www.boomlings.com/database/downloadGJLevel22.php",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:form.toString()});
+   const response=await gd.text();
+   if(gd.status===403){const msg="Boomlings returned HTTP 403; uploader paused. No levels in this haul were marked archived.";for(const x of selected)await patch(x.level_id,{last_error:msg,last_checked_at:Date.now()});await finish("paused:geometry-dash-http-403");console.error(msg);process.exit(0)}
+   if(!gd.ok)throw Error("Geometry Dash returned HTTP "+gd.status+": "+response.slice(0,160));
+   const fields={};for(const p of response.split("#")[0].split(":").reduce((a,v,i,arr)=>{if(i%2===0&&arr[i+1]!==undefined)a.push([v,arr[i+1]]);return a},[]))fields[p[0]]=p[1];
+   if(String(fields["1"]||"")!==id||!fields["4"]||!/^[A-Za-z0-9_\-+/=]+$/.test(fields["4"]))throw Error("Geometry Dash response did not contain valid playable level data.");
+   const meta=typeof row.metadata_json==="string"?JSON.parse(row.metadata_json):row.metadata_json||{};
+   const title=fields["2"]||row.title||"Untitled Geometry Dash level",creator=meta.author||"Unknown creator",difficulty=meta.difficulty||"Unrated",date=fields["28"]||meta.uploadDate||"Unknown date";
+   const xmlEscape=v=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
+   const entries=[["k1",fields["1"],1],["k2",title],["k3",fields["3"]||""],["k4",fields["4"]],["k5",fields["5"]||creator],["k6",fields["6"]||meta.playerID||0,1],["k7",fields["9"]||0,1],["k13",true,2],["k14",false,2],["k15",true,2],["k21",2,1],["k22",fields["14"]||row.likes||0,1],["k23",fields["15"]||0,1],["k25",Number(fields["17"]||0)===1,2],["k60",meta.accountID||0,1]];
+   const plist='<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0" gjver="2.0"><dict>'+entries.map(([k,v,t])=>'<key>'+k+'</key>'+(t===1?'<integer>'+Math.trunc(Number(v)||0)+'</integer>':t===2?(v?'<true/>':'<false/>'):'<string>'+xmlEscape(v)+'</string>')).join("")+'</dict></plist>';
+   const gz=new CompressionStream("gzip"),writer=gz.writable.getWriter();await writer.write(new TextEncoder().encode(plist));await writer.close();const bytes=new Uint8Array(await new Response(gz.readable).arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));const file=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_");
+   const safe=title.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9._ -]/g,"").trim().replace(/\s+/g,"-").slice(0,100)||"Geometry-Dash-Level",filename=safe+"-"+id+".gdlvl";
+   const up=await fetch("https://s3.us.archive.org/"+encodeURIComponent(identifier)+"/"+encodeURIComponent(filename),{method:"PUT",headers:{"authorization":"LOW "+access+":"+secret,"content-type":"application/octet-stream","x-amz-auto-make-bucket":"1","x-archive-auto-make-bucket":"1","x-archive-queue-derive":"0","x-archive-meta-mediatype":"data","x-archive-meta-title":"uri("+encodeURIComponent(title)+")","x-archive-meta-description":"uri("+encodeURIComponent([creator,id,difficulty,date].join(" - "))+")"},body:file});
+   const upText=await up.text();if(!up.ok||/<Error(?:\s|>)/i.test(upText))throw Error("Internet Archive upload HTTP "+up.status+": "+upText.slice(0,180));
+   await patch(id,{status:"uploaded",title,archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null,level_data:null});uploaded++;
+  }catch(e){failed++;await patch(id,{last_error:String(e?.message||e).slice(0,900),last_checked_at:Date.now()});console.error("Level "+id+":",e?.message||e)}
+ }
+ await finish("uploaded:"+uploaded+";failed:"+failed);
+}catch(e){await finish("failed:"+String(e?.message||e).slice(0,500));throw e}
+async function finish(outcome){await rest("hourly_runs?hour_slot=eq."+slot,{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify({finished_at:Date.now(),outcome})})}
