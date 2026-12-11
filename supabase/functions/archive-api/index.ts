@@ -1,9 +1,9 @@
 // Public intake API for GD Level Archive. Deploy as Supabase Edge Function "archive-api".
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2";
 const cors={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, x-client-info, apikey, content-type","access-control-allow-methods":"POST, OPTIONS","content-type":"application/json; charset=utf-8","cache-control":"no-store"};
 const reply=(data:any,status=200)=>new Response(JSON.stringify(data),{status,headers:cors});
 const supabaseUrl=Deno.env.get("SUPABASE_URL")!;
-const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const secretKeys=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}");\nconst serviceKey=secretKeys.default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");\nif(!serviceKey)throw new Error("Supabase secret API key is not configured.");
 const db=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
 async function gdb(path:string){const r=await fetch("https://gdbrowser.com/api"+path);const t=await r.text();if(!r.ok)throw Error("GDBrowser returned HTTP "+r.status+": "+t.slice(0,160));try{return JSON.parse(t)}catch{throw Error("GDBrowser returned invalid JSON.")}}
 async function normalizeInput(v:string){
