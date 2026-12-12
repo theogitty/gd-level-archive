@@ -9,11 +9,18 @@ on:
         description: "Reserved manual upload run ID (leave blank for a normal manual run)"
         required: false
         type: string
+  # Temporary controlled trigger for one normal uploader retry.
+  push:
+    branches: [main]
+    paths:
+      - "scripts/hourly-uploader.mjs"
+      - ".github/workflows/hourly-uploader.yml"
 concurrency:
   group: gdla-hourly-uploader
   cancel-in-progress: false
 jobs:
   upload:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[GDLA uploader retry]')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
