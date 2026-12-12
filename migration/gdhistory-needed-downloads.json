@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T19:18:13.873Z",
+  "generatedAt": "2026-12-12T19:19:57.082Z",
   "source": "Live Supabase pending queue + GDHistory public API",
   "scope": "pending queue rows without imported playable data; public GDHistory records only",
   "pendingWithoutDataCount": 197,
@@ -8,6 +8,303 @@
   "downloadLinkCount": 138,
   "candidateWithoutLinkCount": 0,
   "unmatchedCount": 59,
+  "unmatched": [
+    {
+      "id": "95503148",
+      "title": "Cupe",
+      "author": "ALDTne"
+    },
+    {
+      "id": "139431088",
+      "title": "you stuck in jeil",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "139687258",
+      "title": "THE DAD LEVEL",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "139988432",
+      "title": "sky partyish",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "139990759",
+      "title": "die 2",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "140567529",
+      "title": "random ship paths",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "141564930",
+      "title": "Dashnt",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "141613242",
+      "title": "thisioniment",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "141648986",
+      "title": "prove your worth",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "141792452",
+      "title": "AlEVELisTOPPEDmAKING",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "141934721",
+      "title": "NthnMuchJustTesting",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142066762",
+      "title": "cayatay",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142161018",
+      "title": "space partyish",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142178869",
+      "title": "AUTOBUILD TEST",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142318583",
+      "title": "Jumpernt",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142327083",
+      "title": "SUFFOCATION",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142587212",
+      "title": "read description",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142688561",
+      "title": "the idk atp the AAAA",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142693912",
+      "title": "Oh my God",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142974641",
+      "title": "Unnamed 12",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "142978343",
+      "title": "Fly Trials",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "143125691",
+      "title": "Through Castle We Go",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "143127866",
+      "title": "Just So Simple Yes Y",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "144422543",
+      "title": "Dash But Me",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "144436441",
+      "title": "Test Your Icons",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "144658728",
+      "title": "Horror Switch Update",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "144854416",
+      "title": "Acksmassi teaser",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "144999473",
+      "title": "Spider Challenge",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "145001585",
+      "title": "Test",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "145404903",
+      "title": "Cool Rotation Test",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "145471933",
+      "title": "The Worst Invis Test",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "145821756",
+      "title": "Interrupting Key",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "147190287",
+      "title": "This sucks but test",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "147818017",
+      "title": "get a friend",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "148139227",
+      "title": "Stereo what",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "149266628",
+      "title": "Marker Boss Fight sp",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "150377745",
+      "title": "Challenge Yuji 2",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "150380867",
+      "title": "yuji challenge final",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "150665966",
+      "title": "SO 2209 RELEASED UHH",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "150670745",
+      "title": "RobTop Update",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "150981583",
+      "title": "Fire The Pandas",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "151091781",
+      "title": "Unfinished Collab",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "151353072",
+      "title": "small challengeoesda",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "151353658",
+      "title": "Mythic Gameplay",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "151659559",
+      "title": "Wave challenge ultra",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "151931044",
+      "title": "Genuine Pain Agony",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "152226229",
+      "title": "Yeah yeah Layout",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "152768648",
+      "title": "I Have Built It",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153163023",
+      "title": "Smthstep Monsters",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153463543",
+      "title": "Wave Challengitoaaaa",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153529137",
+      "title": "Ultimate Destruction",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153578988",
+      "title": "Mokeiscreech",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153582693",
+      "title": "Sightreadable",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153651685",
+      "title": "Next Up is Our First",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153660719",
+      "title": "BIT LEAPER",
+      "author": "Split72"
+    },
+    {
+      "id": "153681350",
+      "title": "new gamemode spipow",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153686756",
+      "title": "Test Your Iconitos",
+      "author": "theoisaninja456"
+    },
+    {
+      "id": "153693900",
+      "title": "84838484",
+      "author": "Split72"
+    },
+    {
+      "id": "153729988",
+      "title": "Penguin",
+      "author": "ALDTne"
+    }
+  ],
   "noRecord": [],
   "downloads": [
     {
