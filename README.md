@@ -27,7 +27,7 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - GitHub Actions runs the uploader hourly; rows with an imported GDEX `.gmd` are prioritized ahead of rows requiring a live Boomlings download.
 - Internet Archive remains the archive destination.
 
-The intake page supports numeric level IDs, GDBrowser level links, full GDEX `.gmd` file imports, and GDColon local created-level JSON imports. Creator-profile and in-game list imports are not yet included.
+The intake page supports numeric level IDs, GDBrowser level links, full GDEX `.gmd` imports, GDShare `.gmd` imports, and GDColon local created-level JSON imports. Creator-profile and in-game list imports are not yet included.
 
 ## GDColon local save import
 
@@ -42,11 +42,21 @@ The archive frontend:
 
 **Important:** this is a copy from the local save, not a fresh download of the live server version. A level may have changed locally after it was uploaded. Check the version warning before approving an import. The `k47` save flag means “modified outside the Geometry Dash editor”; it does not prove that a level has or has not changed since its last online upload.
 
-On mobile, obtaining `CCLocalLevels.dat` may be the difficult part. Android stores it in the game's private app-data directory, which normally requires root access; iOS also restricts access to an app's private files. Do not root a device just for this workflow. The importer is available for a user who can legitimately access and export their save, but it does not solve inaccessible mobile save storage by itself.
+## Mobile export options
+
+The export method depends on the Geometry Dash version and phone operating system.
+
+**Geometry Dash 2.2081 — Android and iOS:** [GDShare](https://github.com/HJfod/GDShare) v1.6.0 lists Android and iOS support for 2.2081. Install it through Geode's in-game Downloads page, open **My Levels**, select the levels, and use the export button to save individual `.gmd` files to a folder. Select those files together in the archive's GMD importer. The archive now parses both GDShare's native plist GMD and GDEX's LLM_01 GMD format. The mod also lists Windows and macOS support. Its compatibility declaration is specifically 2.2081; do not assume it works on 2.2091.
+
+**Geometry Dash 2.2091 — Android only:** [Export Save Data](https://github.com/M336G/ExportSaveData) v1.2.1-beta.1 declares Android and Windows support for 2.2091, and its November 2026 build produced Android 32-bit and 64-bit binaries. On the Account page, its export button offers **Account**, **Levels**, or **Both**. Choose **Levels only** to export `CCLocalLevels.dat` without exporting the separate account save. Then use [GDColon Save Explorer](https://gdcolon.com/gdsave/) to export **Created Levels → Fancy Data (.json)** with **Include full level data** enabled, and upload that JSON in the local-save importer above. This exporter is beta software; back up your save before installing or changing Geode.
+
+**Geometry Dash 2.2091 — iOS:** I have not verified a working mobile save-export method. Export Save Data's current compatibility declaration does not include iOS, and GDShare's published manifest is still for 2.2081. Do not use Android instructions on iOS or attempt to bypass the iOS app sandbox.
+
+For Android's ordinary, non-Geode install, `CCLocalLevels.dat` is in the app's private storage and normally is not accessible without root. Do not root a phone just for this archive. The Geode exporter is a separate route; it is not a reason to replace a working game installation unless its version/platform compatibility matches.
 
 ## GDEX compatibility
 
-The frontend accepts full `.gmd` exports produced by [GDEX](https://github.com/xtekuroha/GDEX). It extracts the complete level string from the GMD plist and stores it in `levels.level_data`; the hourly uploader recompresses that data into the archive `.gdlvl` format. GDEX metadata-only JSON exports do not contain the full level string and cannot be imported. The importer supports one level per `.gmd` file.
+The frontend accepts full `.gmd` exports produced by [GDEX](https://github.com/xtekuroha/GDEX) and [GDShare](https://github.com/HJfod/GDShare). GDEX files contain an `LLM_01` plist dictionary; GDShare files contain a standard Geometry Dash plist with the level dictionary under `root`. The importer extracts the level ID, name, and full `k4` level string from either format and stores it in `levels.level_data`; the hourly uploader recompresses that data into the archive `.gdlvl` format. GDEX metadata-only JSON exports do not contain the full level string and cannot be imported. Each `.gmd` file contains one level; the frontend accepts multiple files in one selection.
 
 GDEX documents two level-data routes: Boomlings and `gdproxy.net`. The latter is a third-party relay to the same Geometry Dash service, not an independent level cache. This migration does **not** call that relay automatically: its operator's terms and permission for unattended bulk archival have not been verified. Instead, the archive accepts a GDEX `.gmd` supplied by the user. This provides a manual, per-level handoff but does not automatically solve the Boomlings HTTP 403 issue.
 
