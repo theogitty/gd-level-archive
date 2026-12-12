@@ -95,6 +95,7 @@ gdexButton.addEventListener("click",async()=>{
     const result=await sent.json();if(!sent.ok)throw Error(result.error||("Import failed with HTTP "+sent.status));
     done++;
    }catch(err){errors.push(file.name+": "+(err.message||String(err)))}
+   if(files.indexOf(file)<files.length-1)await delay(700);
   }
   gdexStatus.textContent="Imported "+done+" of "+files.length+" file(s) from GDEX/GDShare."+ (errors.length?" Errors: "+errors.join(" | "):" The hourly uploader will process imported levels first.");
   if(done===files.length)gdexFiles.value="";
