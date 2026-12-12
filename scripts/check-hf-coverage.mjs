@@ -35,6 +35,48 @@ async function readPending() {
   return rows;
 }
 
+
+async function auditRetroDataset(pending) {
+  const ids = pending.map((row) => String(row.level_id)).filter((id) => /^\d+$/.test(id) && Number(id) < 11000000);
+  console.log("Checking", ids.length, "older queue IDs against kuzheren/geometry-dash-retro-levels.");
+  if (!ids.length) return;
+  const clauses = ids.map((id) => '"level_id"=' + id);
+  const url = new URL("https://datasets-server.huggingface.co/filter");
+  url.searchParams.set("dataset", "kuzheren/geometry-dash-retro-levels");
+  url.searchParams.set("config", "default");
+  url.searchParams.set("split", "train");
+  url.searchParams.set("where", clauses.length === 1 ? clauses[0] : "(" + clauses.join(" OR ") + ")");
+  url.searchParams.set("offset", "0");
+  url.searchParams.set("length", "100");
+  let lastError;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const response = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(60000) });
+      const body = await response.text();
+      if (!response.ok) throw new Error("Retro dataset filter returned HTTP " + response.status + ": " + body.slice(0, 400));
+      const data = JSON.parse(body);
+      if (!Array.isArray(data.rows)) throw new Error("Retro dataset filter response did not contain rows.");
+      let usable = 0;
+      for (const item of data.rows) {
+        const row = item && item.row;
+        const id = String(row?.level_id ?? "");
+        const levelString = typeof row?.level_string === "string" ? row.level_string : "";
+        if (!ids.includes(id) || levelString.length < 20 || (Array.isArray(item.truncated_cells) && item.truncated_cells.includes("level_string"))) continue;
+        usable++;
+        console.log("RETRO_FULL_DATA_MATCH", JSON.stringify({ id, name: String(row.level_name || ""), levelStringLength: levelString.length }));
+      }
+      console.log("Retro dataset usable full-data matches:", usable, "of", ids.length);
+      return;
+    } catch (error) {
+      lastError = error;
+      const message = String(error);
+      if (!message.includes("HTTP 503") || attempt === 4) break;
+      await new Promise((resolve) => setTimeout(resolve, 15000 * (attempt + 1)));
+    }
+  }
+  console.log("Retro dataset query unavailable:", String(lastError?.message || lastError));
+}
+
 async function scanJsonl(url, label, wanted, found) {
   console.log("Downloading metadata snapshot:", label);
   const response = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12 * 60 * 1000) });
@@ -90,4 +132,5 @@ await scanJsonl(
 console.log("Pending IDs found in metadata snapshots:", found.size, "of", pending.length);
 console.log("IDs not present in these snapshots:", pending.length - found.size);
 for (const match of found.values()) console.log("METADATA_MATCH", JSON.stringify(match));
-console.log("This was a metadata-only audit. It did not download level strings, change Supabase, or upload to Internet Archive.");
+await auditRetroDataset(pending);
+console.log("This was a read-only audit. No Supabase rows were changed and nothing was uploaded to Internet Archive.");
