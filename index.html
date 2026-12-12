@@ -7,7 +7,8 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
 <section aria-labelledby="manual-upload-heading">
 <h2 id="manual-upload-heading">Manual upload check</h2>
-<p>Request an immediate uploader run instead of waiting for the hourly schedule. This does not bypass Internet Archive limits. Manual requests have a 10-minute cooldown.</p>
+<p>Enter your private manual-upload passphrase to request an immediate run. This does not bypass Internet Archive limits. Manual requests have a 10-minute cooldown.</p>
+<label for="manualUploadPassphrase" style="display:block;color:#aaa;font-size:13px;margin:12px 0 6px">Owner passphrase</label><input id="manualUploadPassphrase" type="password" autocomplete="off" spellcheck="false" style="width:100%;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd">
 <div style="text-align:right"><button id="forceUpload" type="button">Force upload check</button></div>
 <p id="forceUploadStatus" role="status" aria-live="polite"></p>
 </section><p>Paste Geometry Dash level IDs, GDBrowser level links, or creator profile links, one per line.</p>
@@ -37,16 +38,18 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 </main><script>
 const API="https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const healthLabel=document.getElementById("archiveHealth");
-const forceUploadButton=document.getElementById("forceUpload"),forceUploadStatus=document.getElementById("forceUploadStatus");
+const forceUploadButton=document.getElementById("forceUpload"),forceUploadStatus=document.getElementById("forceUploadStatus"),manualUploadPassphrase=document.getElementById("manualUploadPassphrase");
 forceUploadButton.addEventListener("click",async()=>{
+ const passphrase=manualUploadPassphrase.value;
+ if(!passphrase){forceUploadStatus.textContent="Enter your owner passphrase first.";manualUploadPassphrase.focus();return}
  forceUploadButton.disabled=true;forceUploadStatus.textContent="Requesting a manual uploader run…";
  try{
-  const response=await fetch(API+"/force-upload",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+  const response=await fetch(API+"/force-upload",{method:"POST",headers:{"content-type":"application/json","x-archive-admin-token":passphrase},body:"{}"});
   const result=await response.json();
   if(!response.ok)throw Error(result.error||("Request failed with HTTP "+response.status));
   forceUploadStatus.textContent=result.message||"Manual upload check queued. Check GitHub Actions for progress.";
  }catch(error){forceUploadStatus.textContent=error.message||String(error)}
- finally{forceUploadButton.disabled=false}
+ finally{manualUploadPassphrase.value="";forceUploadButton.disabled=false}
 });
 fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");healthLabel.textContent="Archive online · "+d.pending+" waiting · "+d.uploaded+" archived";}).catch(()=>{healthLabel.textContent="Archive status could not be checked right now.";});
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
