@@ -93,7 +93,7 @@ const LOCAL_JSON_MAX=50*1024*1024;
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function gdFlag(value){return value===true||value===1||value==="1"||value==="true";}
 function base64UrlBytes(value){
- let encoded=String(value||"").replace(/\\s/g,"").replace(/-/g,"+").replace(/_/g,"/");
+ let encoded=String(value||"").replace(/\s/g,"").replace(/-/g,"+").replace(/_/g,"/");
  encoded+="=".repeat((4-encoded.length%4)%4);
  const binary=atob(encoded),bytes=new Uint8Array(binary.length);
  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
@@ -150,7 +150,7 @@ localButton.addEventListener("click",async()=>{
     const revision=Number(row.revision||0),prior=chosen.get(id);
     if(!prior||revision>=Number(prior.revision||0))chosen.set(id,row);
    }
-   if(!chosen.size){skipped+=rows.length;localStatus.textContent="No uploaded, listed, unedited levels with full data were found in "+file.name+".";continue}
+   if(!chosen.size){localStatus.textContent="No uploaded, listed, unedited levels with full data were found in "+file.name+".";continue}
    const ids=[...chosen.keys()],pending=await pendingQueueIds(ids);
    const candidates=[...chosen.entries()].filter(([id])=>pending.has(id));
    skipped+=chosen.size-candidates.length;
