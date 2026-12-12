@@ -9,7 +9,9 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 - The archive website is online.
 - The database is connected.
 - The original Cloudflare archive has not been changed.
-- The original migration contained 561 level records. The exact current pending count has not been re-audited.
+- The original migration contained 561 level records. The latest read-only audit on 12 December 2026 reported **560 pending** and **1 uploaded**.
+- Of those 560 pending rows, **363 already contain full playable data** and **197 still need it**.
+- GDHistory has public playable records for 502 of the original IDs. Comparing those against the ready queue shows **138 more pending levels** can be sourced from the GDHistory catalogue; the other 59 pending levels currently have no playable GDHistory match.
 - The Seven Seas (ID `77240636`) was imported successfully and its `.gdlvl` file was confirmed on Internet Archive: [open archive item](https://archive.org/details/gd-level-archive-77240636).
 - Boomlings has been returning HTTP 403 to automatic download requests. A queued level still needs full playable data from a permitted backup or local export before the uploader can archive it.
 
