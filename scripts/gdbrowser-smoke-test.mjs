@@ -2,6 +2,8 @@ const tests=[
  ["profile","https://gdbrowser.com/api/profile/RobTop"],
  ["archive-creator-profile","https://gdbrowser.com/api/profile/theoisaninja456"],
  ["archive-creator-search","https://gdbrowser.com/api/search/119164726?user=1&count=500&page=0"],
+ ["archive-creator-search-page1","https://gdbrowser.com/api/search/119164726?user=1&count=500&page=1"],
+ ["archive-creator-search-page2","https://gdbrowser.com/api/search/119164726?user=1&count=500&page=2"],
  ["creatorSearch","https://gdbrowser.com/api/search/16?user=1&count=500&page=0"],
  ["level","https://gdbrowser.com/api/level/128"],
  ["download-known-queue-1","https://gdbrowser.com/api/level/152321587?download=1"],
