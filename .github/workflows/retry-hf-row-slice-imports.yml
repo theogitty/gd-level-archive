@@ -1,0 +1,29 @@
+name: Retry rate-limited dataset imports
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/retry-hf-row-slice-imports.mjs"
+      - ".github/workflows/retry-hf-row-slice-imports.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gdla-hf-retry-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check script syntax
+        run: node --check scripts/retry-hf-row-slice-imports.mjs
+      - name: Retry the six rate-limited records and the oversized record
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/retry-hf-row-slice-imports.mjs
