@@ -38,3 +38,4 @@ else {
     console.log("Estimated total:", parsed.estimatedTotalHits ?? parsed.totalHits ?? null);
   }
 }
+
