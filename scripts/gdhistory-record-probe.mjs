@@ -15,6 +15,7 @@ const candidates=hits.filter(h=>h.is_public===true&&h.cache_level_string_availab
 console.log("Search candidates with public cached data and multiple versions: "+candidates.length);
 let usable=0,downloaded=0;
 for(let i=0;i<Math.min(85,candidates.length);i++){
+ if(i>0)await new Promise(r=>setTimeout(r,1000));
  const hit=candidates[i];
  const r=await fetch("https://history.geometrydash.eu/api/v1/level/"+hit.online_id+"/record/",{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
  const body=await r.text();
@@ -28,7 +29,6 @@ for(let i=0;i<Math.min(85,candidates.length);i++){
   console.log("ID "+hit.online_id+" .gdlvl HTTP "+file.status+" type="+(file.headers.get("content-type")||"")+" bytes="+data.length+" html="+data.trimStart().startsWith("<"));
   if(file.ok&&!data.trimStart().startsWith("<")&&data.length>100)downloaded++;
  }
- if(i<Math.min(85,candidates.length)-1)await new Promise(r=>setTimeout(r,1000));
 }
 
 console.log("Record checks complete: "+Math.min(85,candidates.length)+" checked, "+usable+" with usable best-record strings, "+downloaded+" successful public .gdlvl downloads.");
