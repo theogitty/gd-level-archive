@@ -5,7 +5,30 @@ const access=process.env.IA_S3_ACCESS_KEY, secret=process.env.IA_S3_SECRET_KEY;
 if(!base||!key||!access||!secret)throw Error("Missing required repository secrets: SUPABASE_URL, SUPABASE_SECRET_KEY, IA_S3_ACCESS_KEY, IA_S3_SECRET_KEY.");
 // New sb_secret_ keys belong in apikey only; legacy service-role JWTs also support Authorization.
 const headers={apikey:key,...(key.startsWith("sb_secret_")?{}:{authorization:"Bearer "+key}),"content-type":"application/json"};
-async function rest(path,opts={}){const r=await fetch(base+"/rest/v1/"+path,{...opts,headers:{...headers,...opts.headers}});const t=await r.text();if(!r.ok)throw Error("Supabase REST "+r.status+": "+t.slice(0,300));return t?JSON.parse(t):null}
+async function rest(path,opts={}){
+ const method=String(opts.method||"GET").toUpperCase();
+ const retryReads=method==="GET";
+ let lastError=null;
+ for(let attempt=0;attempt<(retryReads?3:1);attempt++){
+  try{
+   const r=await fetch(base+"/rest/v1/"+path,{...opts,headers:{...headers,...opts.headers},signal:opts.signal||AbortSignal.timeout(45000)});
+   const t=await r.text();
+   if(!r.ok){
+    let code=null;try{code=JSON.parse(t)?.code||null}catch{}
+    const error=new Error("Supabase REST "+r.status+": "+t.slice(0,300));
+    const retryable=retryReads&&(r.status===429||r.status>=500||code==="57014");
+    if(retryable&&attempt<2){lastError=error;await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));continue}
+    throw error;
+   }
+   return t?JSON.parse(t):null;
+  }catch(error){
+   lastError=error;
+   if(!retryReads||attempt===2)throw error;
+   await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));
+  }
+ }
+ throw lastError||Error("Supabase request failed.");
+}
 async function patch(id,data){await rest("levels?level_id=eq."+encodeURIComponent(id)+"&status=neq.uploaded",{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify(data)})}
 async function uploadToArchive(identifier,filename,content,title,description){
  const headers={authorization:"LOW "+access+":"+secret,"content-type":"application/octet-stream","x-amz-auto-make-bucket":"1","x-archive-auto-make-bucket":"1","x-archive-queue-derive":"0","x-archive-meta-mediatype":"data","x-archive-meta-title":"uri("+encodeURIComponent(title)+")","x-archive-meta-description":"uri("+encodeURIComponent(description)+")"};
@@ -54,14 +77,14 @@ if(isForced){
 try{
  const pending=[];
  for(let offset=0;offset<10000;offset+=1000){
-  const page=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at,level_data&status=eq.pending&order=last_checked_at.asc.nullsfirst,likes.desc.nullslast,submitted_at.asc,level_id.asc&limit=1000",{headers:{"range-unit":"items","range":offset+"-"+(offset+999)}});
+  const page=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at,level_data&status=eq.pending&level_data=not.is.null&order=likes.desc.nullslast,submitted_at.asc&limit=1000",{headers:{"range-unit":"items","range":offset+"-"+(offset+999)}});
   pending.push(...page);if(page.length<1000)break;
  }
  const count=pending.length, importedCount=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0).length, cooldown=Math.max(6,Math.ceil(importedCount/15)+2),cutoff=Date.now()-cooldown*3600000;
  // Do not repeatedly hit Boomlings while its API is returning HTTP 403. Only
  // process rows that already contain full level data from an approved import.
  const selected=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0&&(isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff)).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)).slice(0,15);
- if(!selected.length){const waiting=pending.filter(x=>typeof x.level_data!=="string"||!x.level_data.length).length;await finish(waiting?"waiting_for_full_level_data:"+waiting:"empty");console.log(waiting?"No pending level contains imported full data; waiting without contacting Boomlings.":"No eligible imported level data is waiting.");process.exit(0)}
+ if(!selected.length){await finish("empty");console.log("No eligible pending level with imported full data is waiting.");process.exit(0)}
  const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
  const lr=await fetch(limitUrl);const ld=await lr.json();if(!lr.ok||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit or rationing; no upload attempted.");process.exit(0)}
  let uploaded=0,failed=0;
