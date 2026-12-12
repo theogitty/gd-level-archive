@@ -1,0 +1,32 @@
+name: Restore archived canonical level data
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/restore-archived-level-data.mjs"
+      - ".github/workflows/restore-archived-level-data.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gdla-restore-archived-payloads
+  cancel-in-progress: false
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check restoration script and synthetic fixture
+        run: |
+          node --check scripts/restore-archived-level-data.mjs
+          node scripts/restore-archived-level-data.mjs --self-test
+      - name: Restore only the seven verified archive items
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          RESTORE_ARCHIVED_PAYLOADS: "YES"
+        run: node scripts/restore-archived-level-data.mjs
