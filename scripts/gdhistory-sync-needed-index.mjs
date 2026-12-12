@@ -201,6 +201,145 @@ const unmatched = pendingRows
 const unmatchedCount = unmatched.length;
 const candidateWithoutLinkCount = candidates.filter((item) => !linkedIds.has(item.id)).length;
 
+// Queue newly unmatched IDs through GDHistory's own public "Save level now"
+// feature. This asks GDHistory's separate downloader to collect the data;
+// it does not fetch files here, modify Supabase, or upload to Internet Archive.
+let previousRequestReport = {};
+try {
+  previousRequestReport = JSON.parse(await readFile("migration/gdhistory-refresh-requests.json", "utf8"));
+} catch {}
+const requestResults = new Map(
+  (Array.isArray(previousRequestReport.results) ? previousRequestReport.results : [])
+    .map((item) => [String(item.id), item]),
+);
+const terminalRequestStates = new Set(["queued", "already_queued", "invalid_id"]);
+const newQueueRequests = unmatched
+  .filter((item) => !terminalRequestStates.has(requestResults.get(item.id)?.status))
+  .slice(0, 25);
+const requestDelayMs = 2500;
+let newlyQueued = 0;
+let alreadyQueued = 0;
+let invalidQueueIds = 0;
+let queueRequestErrors = 0;
+let queueStopReason = null;
+
+for (let index = 0; index < newQueueRequests.length; index++) {
+  const item = newQueueRequests[index];
+  const attemptedAt = new Date().toISOString();
+  const previous = requestResults.get(item.id);
+  let result;
+  try {
+    const response = await fetch(
+      "https://history.geometrydash.eu/api/v1/level/" + encodeURIComponent(item.id) + "/save/?" + Date.now(),
+      {
+        method: "GET",
+        headers: gdHistoryHeaders,
+        signal: AbortSignal.timeout(20000),
+      },
+    );
+    const body = await response.text();
+    let data = null;
+    try { data = JSON.parse(body); } catch {}
+    if (response.ok && data?.success === true) {
+      result = {
+        id: item.id, title: item.title, author: item.author,
+        status: "queued", httpStatus: response.status,
+        requestedAt: previous?.requestedAt || attemptedAt,
+        lastTriedAt: attemptedAt,
+        attempts: Number(previous?.attempts || 0) + 1,
+      };
+      newlyQueued++;
+    } else if (data?.fail_reason === 1) {
+      result = {
+        id: item.id, title: item.title, author: item.author,
+        status: "already_queued", httpStatus: response.status,
+        requestedAt: previous?.requestedAt || attemptedAt,
+        lastTriedAt: attemptedAt,
+        attempts: Number(previous?.attempts || 0) + 1,
+      };
+      alreadyQueued++;
+    } else if (data?.fail_reason === 2) {
+      result = {
+        id: item.id, title: item.title, author: item.author,
+        status: "invalid_id", httpStatus: response.status,
+        requestedAt: previous?.requestedAt || attemptedAt,
+        lastTriedAt: attemptedAt,
+        attempts: Number(previous?.attempts || 0) + 1,
+      };
+      invalidQueueIds++;
+    } else {
+      result = {
+        id: item.id, title: item.title, author: item.author,
+        status: "error", httpStatus: response.status,
+        message: String(data?.error || body || "Unexpected response").slice(0, 300),
+        lastTriedAt: attemptedAt,
+        attempts: Number(previous?.attempts || 0) + 1,
+      };
+      queueRequestErrors++;
+      if (response.status === 429 || response.status >= 500) {
+        queueStopReason = "GDHistory returned HTTP " + response.status + "; stopped queue requests for this sync.";
+      }
+    }
+  } catch (error) {
+    result = {
+      id: item.id, title: item.title, author: item.author,
+      status: "error",
+      message: String(error?.message || error).slice(0, 300),
+      lastTriedAt: attemptedAt,
+      attempts: Number(previous?.attempts || 0) + 1,
+    };
+    queueRequestErrors++;
+    queueStopReason = "A GDHistory priority-queue request failed; stopped queue requests for this sync.";
+  }
+  requestResults.set(item.id, result);
+  console.log("GDHISTORY_QUEUE_REQUEST " + JSON.stringify(result));
+  if (queueStopReason) break;
+  if (index < newQueueRequests.length - 1) await sleep(requestDelayMs);
+}
+
+const allRequestResults = [...requestResults.values()]
+  .sort((a, b) => Number(a.id) - Number(b.id));
+const currentRequestResults = unmatched.map((item) =>
+  requestResults.get(item.id) || { id: item.id, status: "not_requested" },
+);
+const currentQueueCounts = {
+  queued: currentRequestResults.filter((item) => item.status === "queued").length,
+  alreadyQueued: currentRequestResults.filter((item) => item.status === "already_queued").length,
+  invalid: currentRequestResults.filter((item) => item.status === "invalid_id").length,
+  errors: currentRequestResults.filter((item) => item.status === "error").length,
+  notRequested: currentRequestResults.filter((item) => item.status === "not_requested").length,
+};
+const requestReportChanged =
+  newlyQueued + alreadyQueued + invalidQueueIds + queueRequestErrors > 0 ||
+  previousRequestReport.currentUnmatchedCount !== unmatchedCount ||
+  JSON.stringify(previousRequestReport.results || []) !== JSON.stringify(allRequestResults);
+const requestReport = {
+  createdAt: previousRequestReport.createdAt || new Date().toISOString(),
+  updatedAt: requestReportChanged
+    ? new Date().toISOString()
+    : (previousRequestReport.updatedAt || new Date().toISOString()),
+  purpose: "Automatic requests to GDHistory's public priority-download queue for pending IDs without currently indexed playable backups. A queued status is not proof that a playable backup has been captured.",
+  delayMs: requestDelayMs,
+  maxNewRequestsPerSync: 25,
+  targetCount: unmatchedCount,
+  currentUnmatchedCount: unmatchedCount,
+  counts: currentQueueCounts,
+  remaining: currentQueueCounts.errors + currentQueueCounts.notRequested,
+  stopReason: queueStopReason,
+  results: allRequestResults,
+};
+await writeFile("migration/gdhistory-refresh-requests.json", JSON.stringify(requestReport, null, 2) + "\n");
+console.log("GDHISTORY_QUEUE_SUMMARY " + JSON.stringify({
+  currentUnmatched: unmatchedCount,
+  newRequests: newQueueRequests.length,
+  newlyQueued,
+  alreadyQueued,
+  invalid: invalidQueueIds,
+  errors: queueRequestErrors,
+  currentlyNotRequested: currentQueueCounts.notRequested,
+  stopped: queueStopReason,
+}));
+
 const stable = {
   source: "Live Supabase pending queue + GDHistory public API",
   scope: "pending queue rows without imported playable data; public GDHistory records only",
