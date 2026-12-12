@@ -9,15 +9,15 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 - The archive website is online.
 - The database is connected.
 - The original Cloudflare archive has not been changed.
-- The database currently contains 561 pending level records.
-- The replacement has not yet successfully uploaded a real `.gdlvl` file to Internet Archive.
-- Boomlings has been returning HTTP 403 to automatic download requests, so a queued level is not automatically archived unless the full playable level data is supplied from another source.
+- The original migration contained 561 level records. The exact current pending count has not been re-audited.
+- The Seven Seas (ID `77240636`) was imported successfully and its `.gdlvl` file was confirmed on Internet Archive: [open archive item](https://archive.org/details/gd-level-archive-77240636).
+- Boomlings has been returning HTTP 403 to automatic download requests. A queued level still needs full playable data from a permitted backup or local export before the uploader can archive it.
 
 Website: https://theogitty.github.io/gd-level-archive/
 
 ## Optional first attempt: GDHistory browser downloads
 
-We found 16 public records that GDHistory says have playable level data. Automated downloads were blocked with HTTP 403, so these links are worth trying in a normal browser only.
+There are 15 remaining public-record candidates listed in the [GDHistory candidate list](migration/gdhistory-browser-downloads.md). At discovery time, GDHistory reported playable data for those records. Automated downloads were blocked with HTTP 403, so try each link in a normal browser only.
 
 1. Open [the candidate download list](migration/gdhistory-browser-downloads.md).
 2. Tap **Download .gdlvl** beside one level.
@@ -28,6 +28,34 @@ We found 16 public records that GDHistory says have playable level data. Automat
 7. Wait for the result message. The website will tell you whether it imported the file.
 
 If GDHistory shows a 403 page or refuses the download, stop there. Do not install anything or try to work around the block. You can skip that link.
+
+## Public GMD backups (no Geometry Dash install needed)
+
+A public Hugging Face dataset contains full `.gmd` exports for eight levels that match IDs in this archive queue. These are separate from your local save, so you can download and import them without your laptop or Geometry Dash installed.
+
+Download these files:
+
+| Level | Queued level ID | Backup file |
+|---|---:|---|
+| Stereo Madness | 77236587 | [Stereo Madness.gmd](https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/Stereo%20Madness.gmd) |
+| Back on Track | 77236588 | [Back on Track.gmd](https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/Back%20on%20Track.gmd) |
+| Polargeist | 77236592 | [Polargeist.gmd](https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/Polargeist.gmd) |
+| Dry Out | 77236593 | [Dry Out.gmd](https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/Dry%20Out.gmd) |
+| Base After Base | 77237540 | [Base After Base.gmd](https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/Base%20After%20Base.gmd) |
+| Can't Let Go | 77237542 | [Cant Let Go.gmd](https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/Cant%20Let%20Go.gmd) |
+| Jumper | 77237545 | [Jumper.gmd](https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/Jumper.gmd) |
+| Cycles | 77237548 | [Cycles.gmd](https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/Cycles.gmd) |
+
+After downloading the files:
+
+1. Open the [archive website](https://theogitty.github.io/gd-level-archive/).
+2. Find **Import GMD level backups**.
+3. Choose all the downloaded `.gmd` files together.
+4. Tap **Import .gmd files** and wait for the result message.
+
+The importer now handles the compressed level-string format used by these backup files. It expands the data in your browser and sends the playable data to the archive API. It does not need the game or your local save. Use a recent browser with `DecompressionStream` support. A file only counts as imported when the page confirms it; it only counts as archived after the Internet Archive item contains the `.gdlvl` file.
+
+Source collection: [moferryt/gd_prompt_to_level](https://huggingface.co/datasets/moferryt/gd_prompt_to_level). These are backup candidates, not yet confirmed archive uploads.
 
 ## When you have access to the laptop
 
