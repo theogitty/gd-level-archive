@@ -23,3 +23,19 @@ for(const [name,url] of tests){
   else console.log("object keys="+Object.keys(d||{}).join(",")+" dataType="+typeof d.data+" dataLength="+(typeof d.data==="string"?d.data.length:0)+" download="+JSON.stringify(d.download??null).slice(0,250));
  }catch{console.log("non-JSON: "+body.slice(0,200))}
 }
+
+// One public-only GDHistory candidate check. The level is known public.
+// This uses the documented record and download routes, not a bulk refresh.
+const id = "152321587";
+const recordResponse = await fetch("https://history.geometrydash.eu/api/v1/level/" + id + "/record/", { headers: { accept: "application/json" }, signal: AbortSignal.timeout(20000) });
+const recordBody = await recordResponse.text();
+console.log("\\nGDHistory record HTTP " + recordResponse.status + " bytes=" + recordBody.length);
+if (recordResponse.ok) {
+ const record = JSON.parse(recordBody);
+ console.log("record keys=" + Object.keys(record).join(",") + " recordId=" + record.id + " levelStringAvailable=" + record.level_string_available);
+ if (record.level_string_available === true && record.id) {
+  const fileResponse = await fetch("https://history.geometrydash.eu/level/" + id + "/" + record.id + "/download/gdlvl/", { signal: AbortSignal.timeout(30000) });
+  const fileBody = await fileResponse.text();
+  console.log("GDHistory public .gdlvl HTTP " + fileResponse.status + " contentType=" + (fileResponse.headers.get("content-type") || "") + " bytes=" + fileBody.length + " looksLikeHtml=" + fileBody.trimStart().startsWith("<"));
+ }
+} else console.log(recordBody.slice(0, 250));
