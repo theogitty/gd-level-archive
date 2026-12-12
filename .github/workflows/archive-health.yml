@@ -1,0 +1,38 @@
+name: Archive health check
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gdla-archive-health
+  cancel-in-progress: true
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Supabase archive API and database
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_URL"
+          test -n "$SUPABASE_SECRET_KEY"
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "apikey: $SUPABASE_SECRET_KEY" \
+            "$SUPABASE_URL/functions/v1/archive-api/health")"
+          echo "$response" | node -e '
+            let s="";
+            process.stdin.on("data", d => s += d);
+            process.stdin.on("end", () => {
+              const x=JSON.parse(s);
+              if (x.ok !== true || x.database !== "reachable") {
+                console.error("Archive health check failed:", x);
+                process.exit(1);
+              }
+              console.log("Archive API healthy; pending=" + x.pending + ", uploaded=" + x.uploaded);
+            });
+          '
