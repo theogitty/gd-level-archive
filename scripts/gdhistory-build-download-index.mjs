@@ -25,15 +25,15 @@ for (let index = 0; index < ids.length; index += 100) {
   const batch = ids.slice(index, index + 100);
   const url = new URL("https://history.geometrydash.eu/api/v1/search/level/advanced/");
   url.searchParams.set("limit", String(batch.length));
-  url.searchParams.set("filter", \`online_id IN [\${batch.join(", ")}]\`);
+  url.searchParams.set("filter", `online_id IN [${batch.join(", ")}]`);
   const response = await fetch(url, {
     headers,
     signal: AbortSignal.timeout(60000),
   });
   const body = await response.text();
-  console.log(\`Search batch \${Math.floor(index / 100) + 1}: HTTP \${response.status}\`);
+  console.log(`Search batch ${Math.floor(index / 100) + 1}: HTTP ${response.status}`);
   if (!response.ok) {
-    throw new Error(\`GDHistory search failed (HTTP \${response.status}): \${body.slice(0, 500)}\`);
+    throw new Error(`GDHistory search failed (HTTP ${response.status}): ${body.slice(0, 500)}`);
   }
   const parsed = JSON.parse(body);
   if (!Array.isArray(parsed.hits)) throw new Error("GDHistory returned an unexpected search response.");
@@ -55,20 +55,20 @@ const candidates = searchHits
   .filter((item) => item.title)
   .sort((a, b) => Number(a.id) - Number(b.id));
 
-console.log(\`Found \${candidates.length} public queued levels with cached playable data.\`);
+console.log(`Found ${candidates.length} public queued levels with cached playable data.`);
 const downloads = [];
 const noRecord = [];
 const errors = [];
 
 for (let index = 0; index < candidates.length; index++) {
   const item = candidates[index];
-  const url = \`https://history.geometrydash.eu/api/v1/level/\${item.id}/\`;
+  const url = `https://history.geometrydash.eu/api/v1/level/${item.id}/`;
   try {
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(30000) });
     const body = await response.text();
     if (!response.ok) {
       errors.push({ id: item.id, status: response.status, message: body.slice(0, 250) });
-      console.log(\`[\${index + 1}/\${candidates.length}] \${item.id}: HTTP \${response.status}; skipped\`);
+      console.log(`[${index + 1}/${candidates.length}] ${item.id}: HTTP ${response.status}; skipped`);
     } else {
       const detail = JSON.parse(body);
       const records = Array.isArray(detail.records) ? detail.records : [];
@@ -88,17 +88,17 @@ for (let index = 0; index < candidates.length; index++) {
           recordId: String(chosen.id),
           recordDownloads: chosen.downloads ?? null,
           gameVersion: chosen.game_version ?? null,
-          downloadUrl: \`https://history.geometrydash.eu/level/\${item.id}/\${chosen.id}/download/gdlvl/\`,
+          downloadUrl: `https://history.geometrydash.eu/level/${item.id}/${chosen.id}/download/gdlvl/`,
         });
-        console.log(\`[\${index + 1}/\${candidates.length}] \${item.id}: record \${chosen.id} available\`);
+        console.log(`[${index + 1}/${candidates.length}] ${item.id}: record ${chosen.id} available`);
       } else {
         noRecord.push(item.id);
-        console.log(\`[\${index + 1}/\${candidates.length}] \${item.id}: no downloadable record found\`);
+        console.log(`[${index + 1}/${candidates.length}] ${item.id}: no downloadable record found`);
       }
     }
   } catch (error) {
     errors.push({ id: item.id, message: error?.message ?? String(error) });
-    console.log(\`[\${index + 1}/\${candidates.length}] \${item.id}: \${error?.message ?? String(error)}; skipped\`);
+    console.log(`[${index + 1}/${candidates.length}] ${item.id}: ${error?.message ?? String(error)}; skipped`);
   }
 
   if (index < candidates.length - 1) await sleep(1100);
