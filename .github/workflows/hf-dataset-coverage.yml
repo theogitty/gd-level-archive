@@ -1,0 +1,26 @@
+name: Hugging Face level-data coverage audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/check-hf-coverage.mjs"
+      - ".github/workflows/hf-dataset-coverage.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check script syntax
+        run: node --check scripts/check-hf-coverage.mjs
+      - name: Compare pending IDs against public dataset
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/check-hf-coverage.mjs
