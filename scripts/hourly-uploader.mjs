@@ -78,16 +78,28 @@ if(isForced){
 try{
  const pending=[];
  for(let offset=0;offset<10000;offset+=1000){
-  const page=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at,level_data&status=eq.pending&level_data=not.is.null&order=likes.desc.nullslast,submitted_at.asc&limit=1000",{headers:{"range-unit":"items","range":offset+"-"+(offset+999)}});
+  const page=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at&status=eq.pending&level_data=not.is.null&order=likes.desc.nullslast,submitted_at.asc&limit=1000",{headers:{"range-unit":"items","range":offset+"-"+(offset+999)}});
   pending.push(...page);if(page.length<1000)break;
  }
- const count=pending.length, importedCount=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0).length, cooldown=Math.max(6,Math.ceil(importedCount/15)+2),cutoff=Date.now()-cooldown*3600000;
+ const count=pending.length, importedCount=pending.length, cooldown=Math.max(6,Math.ceil(importedCount/15)+2),cutoff=Date.now()-cooldown*3600000;
  // Do not repeatedly hit Boomlings while its API is returning HTTP 403. Only
  // process rows that already contain full level data from an approved import.
- const selected=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0&&(isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff)).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)).slice(0,15);
+ const selected=pending.filter(x=>isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)||Number(b.likes||0)-Number(a.likes||0)||Number(a.submitted_at||0)-Number(b.submitted_at||0)||String(a.level_id).localeCompare(String(b.level_id))).slice(0,15);
  if(!selected.length){await finish("empty");console.log("No eligible pending level with imported full data is waiting.");process.exit(0)}
  const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
  const lr=await fetch(limitUrl);const ld=await lr.json();if(!lr.ok||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit or rationing; no upload attempted.");process.exit(0)}
+ // Fetch playable strings only for the selected 15 rows. The metadata query above
+ // stays small and index-backed; individual primary-key reads avoid one huge
+ // response containing every level string in the queue.
+ for(const row of selected){
+  const levelUrl="levels?select=level_data&level_id=eq."+encodeURIComponent(row.level_id)+"&status=eq.pending&level_data=not.is.null&limit=1";
+  const levelRows=await rest(levelUrl);
+  if(!Array.isArray(levelRows)||levelRows.length!==1||typeof levelRows[0].level_data!=="string"||levelRows[0].level_data.length<10){
+   throw Error("Playable data for selected level "+row.level_id+" was not available during the individual fetch; aborting this batch safely.");
+  }
+  row.level_data=levelRows[0].level_data;
+  await new Promise(resolve=>setTimeout(resolve,150));
+ }
  let uploaded=0,failed=0;
  for(const row of selected){
   const id=String(row.level_id),identifier="gd-level-archive-"+id;
