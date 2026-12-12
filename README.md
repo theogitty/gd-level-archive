@@ -27,7 +27,22 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - GitHub Actions runs the uploader hourly; rows with an imported GDEX `.gmd` are prioritized ahead of rows requiring a live Boomlings download.
 - Internet Archive remains the archive destination.
 
-The intake page supports numeric level IDs, GDBrowser level links, and full GDEX `.gmd` file imports. Creator-profile and in-game list imports are not yet included.
+The intake page supports numeric level IDs, GDBrowser level links, full GDEX `.gmd` file imports, and GDColon local created-level JSON imports. Creator-profile and in-game list imports are not yet included.
+
+## GDColon local save import
+
+The frontend can import a **Created Levels → Fancy Data (.json)** export from [GDColon Save Explorer](https://gdcolon.com/gdsave/), with **Include full level data** enabled. To generate it, the user selects their own `CCLocalLevels.dat` file in GDColon Save Explorer, opens its Created Levels section, and exports the JSON with full data. The site states that the save is parsed locally and is not uploaded to its servers.
+
+The archive frontend:
+- Accepts the resulting `*_levels.json` file and decompresses each saved level string in the browser.
+- Only submits numeric level IDs that already exist as **pending** records in the archive queue.
+- Requires the save entry to be marked uploaded, not unlisted, and not flagged as modified outside Geometry Dash.
+- Prompts before import and sends only the selected level's string and relevant metadata; it does not send account passwords or unrelated save data.
+- Marks the source as `GDColon CCLocalLevels JSON` in the archive metadata.
+
+**Important:** this is a copy from the local save, not a fresh download of the live server version. A level may have changed locally after it was uploaded. Check the version warning before approving an import. The `k47` save flag means “modified outside the Geometry Dash editor”; it does not prove that a level has or has not changed since its last online upload.
+
+On mobile, obtaining `CCLocalLevels.dat` may be the difficult part. Android stores it in the game's private app-data directory, which normally requires root access; iOS also restricts access to an app's private files. Do not root a device just for this workflow. The importer is available for a user who can legitimately access and export their save, but it does not solve inaccessible mobile save storage by itself.
 
 ## GDEX compatibility
 
