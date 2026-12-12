@@ -30,9 +30,13 @@ async function read(path, options = {}) {
   return body ? JSON.parse(body) : null;
 }
 
-const pending = await read("levels?select=level_id,status,title,level_data,metadata_json&status=eq.pending&limit=1000");
-const targetRows = new Map((pending || []).filter((row) => targetIds.has(String(row.level_id))).map((row) => [String(row.level_id), row]));
-console.log("Target pending records found:", targetRows.size, "of", targetIds.size);
+const targetRows = new Map();
+for (const id of targetIds) {
+  const found = await read("levels?select=level_id,status,title,metadata_json&level_id=eq." +
+    encodeURIComponent(id) + "&status=eq.pending&level_data=is.null&limit=1");
+  if (Array.isArray(found) && found.length === 1) targetRows.set(id, found[0]);
+}
+console.log("Empty pending target records found:", targetRows.size, "of", targetIds.size);
 
 const matches = new Map();
 const snapshot = await fetch(
@@ -97,7 +101,7 @@ let imported = 0, skipped = 0, failed = 0;
 for (const id of targetIds) {
   const old = targetRows.get(id);
   const match = matches.get(id);
-  if (!old || old.status !== "pending" || (typeof old.level_data === "string" && old.level_data.length > 0) || !match) {
+  if (!old || old.status !== "pending" || !match) {
     console.log("SKIP " + id + ": not an empty pending row or no row offset found.");
     skipped++;
     continue;
