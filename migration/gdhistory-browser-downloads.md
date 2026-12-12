@@ -1,6 +1,6 @@
 # GDHistory public .gdlvl download candidates
 
-These 16 queued levels were found in GDHistory's public search index. For each one, the search index reported a cached level string, and the public record endpoint confirmed that its selected record is public and has level data.
+These 15 queued levels remain as GDHistory browser-download candidates. At discovery time, the search index reported a cached level string for each, and the public record endpoint confirmed that the selected record was public and had level data. The Seven Seas (77240636) has since been imported and confirmed on Internet Archive, so it is no longer listed as pending.
 
 Automated file downloads from GitHub Actions returned HTTP 403 (Cloudflare HTML), so this list is for a normal browser download only. That browser route has not yet been verified. Do not try to bypass a 403; skip the link if GDHistory blocks your browser too.
 
@@ -8,7 +8,6 @@ The archive frontend now has an **Import GDHistory .gdlvl backups** section. If 
 
 | Level | Level ID | Public record | Download |
 |---|---:|---:|---|
-| The Seven Seas | 77240636 | 130628853 | [Download .gdlvl](https://history.geometrydash.eu/level/77240636/130628853/download/gdlvl/) |
 | Payload | 77241646 | 130620045 | [Download .gdlvl](https://history.geometrydash.eu/level/77241646/130620045/download/gdlvl/) |
 | Beast Mode | 77241647 | 130634925 | [Download .gdlvl](https://history.geometrydash.eu/level/77241647/130634925/download/gdlvl/) |
 | Machina | 77241651 | 146835764 | [Download .gdlvl](https://history.geometrydash.eu/level/77241651/146835764/download/gdlvl/) |
@@ -25,4 +24,4 @@ The archive frontend now has an **Import GDHistory .gdlvl backups** section. If 
 | The Secret Hollow | 97459514 | 183520417 | [Download .gdlvl](https://history.geometrydash.eu/level/97459514/183520417/download/gdlvl/) |
 | My Gallery free copy | 115327277 | 130613113 | [Download .gdlvl](https://history.geometrydash.eu/level/115327277/130613113/download/gdlvl/) |
 
-These are candidates only; they do not represent successful imports or archive uploads.
+The 15 rows above are candidates only; they do not represent successful imports or archive uploads. The Seven Seas is already archived at https://archive.org/details/gd-level-archive-77240636.
