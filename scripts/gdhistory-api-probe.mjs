@@ -84,3 +84,28 @@ console.log("Playable public IDs:", available.filter(x => x.public).map(x => x.i
 console.log("Unavailable matched count:", unavailable.length);
 console.log("Not found count:", notFound.length);
 console.log("Not found sample:", notFound.slice(0, 30).join(","));
+
+const detailSample = ["77241646", "118249328", "11274262", "152321587"];
+for (const id of detailSample) {
+  const response = await fetch(`https://history.geometrydash.eu/api/v1/level/${id}/`, {
+    headers: {
+      accept: "application/json",
+      "user-agent": "GD-Level-Archive-read-only-index-audit/1.0",
+    },
+    signal: AbortSignal.timeout(20000),
+  });
+  const body = await response.text();
+  console.log(`Detail ${id}: HTTP ${response.status}`);
+  if (response.ok) {
+    const data = JSON.parse(body);
+    const records = Array.isArray(data.records) ? data.records : [];
+    console.log("Records:", JSON.stringify(records.map((record) => ({
+      id: record.id,
+      level_string_available: record.level_string_available,
+      downloads: record.downloads,
+      game_version: record.game_version,
+    }))));
+  } else {
+    console.log("Detail response preview:", body.slice(0, 300));
+  }
+}
