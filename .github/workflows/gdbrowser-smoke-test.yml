@@ -1,0 +1,21 @@
+name: GDBrowser API smoke test
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/gdbrowser-smoke-test.mjs"
+      - ".github/workflows/gdbrowser-smoke-test.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test public read-only GDBrowser endpoints
+        run: node scripts/gdbrowser-smoke-test.mjs
