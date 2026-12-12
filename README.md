@@ -20,6 +20,7 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - [x] Add a read-only API/database health endpoint and scheduled health workflow.
 - [x] Make uploader queue selection page through the full 10,000-row queue and retry oldest-checked entries first.
 - [x] Add a read-only scheduled audit of Supabase REST access and pending queue contents.
+- [x] Latest read-only queue audit: 561 pending rows, 0 imported full level strings, 0 confirmed archived by the replacement.
 - [ ] Re-export/reconcile D1 changes immediately before cutover.
 
 ## Replacement layout
