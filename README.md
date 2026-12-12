@@ -11,11 +11,11 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - [x] Added a static GitHub Pages intake page (`index.html`).
 - [x] Added public Supabase Edge Function intake API (`supabase/functions/archive-api/index.ts`).
 - [x] Added hourly GitHub Actions uploader (`scripts/hourly-uploader.mjs`).
-- [ ] Apply `supabase/rate-limit.sql` in the Supabase SQL Editor.
-- [ ] Add GitHub secret `SUPABASE_ACCESS_TOKEN` to allow automated Edge Function deployment.
-- [ ] Enable GitHub Pages using **Settings → Pages → Source: GitHub Actions**.
-- [ ] Add Actions secrets `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `IA_S3_ACCESS_KEY`, and `IA_S3_SECRET_KEY`.
-- [ ] Deploy and test the Edge Function and frontend.
+- [x] Apply `supabase/rate-limit.sql` in the Supabase SQL Editor.
+- [x] Add GitHub secret `SUPABASE_ACCESS_TOKEN` to allow automated Edge Function deployment.
+- [x] Enable GitHub Pages using **Settings → Pages → Source: GitHub Actions**.
+- [x] Add Actions secrets `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `IA_S3_ACCESS_KEY`, and `IA_S3_SECRET_KEY`.
+- [x] Deploy the Edge Function and frontend (initial deployment).
 - [ ] Verify a real `.gdlvl` upload and Internet Archive metadata.
 - [ ] Re-export/reconcile D1 changes immediately before cutover.
 
@@ -23,11 +23,17 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 
 - GitHub Pages serves the static frontend.
 - Supabase PostgreSQL stores levels, hourly run locks, and rate-limit counters.
-- Supabase Edge Function `archive-api` provides `POST /levels/check` and `POST /levels`.
-- GitHub Actions runs the uploader hourly.
+- Supabase Edge Function `archive-api` provides `POST /levels/check`, `POST /levels`, and `POST /levels/gdex-import`.
+- GitHub Actions runs the uploader hourly; rows with an imported GDEX `.gmd` are prioritized ahead of rows requiring a live Boomlings download.
 - Internet Archive remains the archive destination.
 
-The current intake page supports numeric level IDs and GDBrowser level links. Creator-profile and in-game list imports are not yet included in this first replacement pass.
+The intake page supports numeric level IDs, GDBrowser level links, and full GDEX `.gmd` file imports. Creator-profile and in-game list imports are not yet included.
+
+## GDEX compatibility
+
+The frontend accepts full `.gmd` exports produced by [GDEX](https://github.com/xtekuroha/GDEX). It extracts the complete level string from the GMD plist and stores it in `levels.level_data`; the hourly uploader recompresses that data into the archive `.gdlvl` format. GDEX metadata-only JSON exports do not contain the full level string and cannot be imported. The importer supports one level per `.gmd` file.
+
+GDEX documents two level-data routes: Boomlings and `gdproxy.net`. The latter is a third-party relay to the same Geometry Dash service, not an independent level cache. This migration does **not** call that relay automatically: its operator's terms and permission for unattended bulk archival have not been verified. Instead, the archive accepts a GDEX `.gmd` supplied by the user. This provides a manual, per-level handoff but does not automatically solve the Boomlings HTTP 403 issue.
 
 ## Important operational constraints
 
