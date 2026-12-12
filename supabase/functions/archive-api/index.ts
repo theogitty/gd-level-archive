@@ -54,7 +54,7 @@ Deno.serve(async(req)=>{
     if((count||0)>=10000)return reply({error:"The pending archive queue is full."},429);
    }
    const savedMeta={...(existing?.metadata_json||{})};for(const [k,v] of Object.entries(meta))if(v!==""&&v!==null&&v!==undefined&&!(k==="stars"&&v===0))savedMeta[k]=v;
-   const row={source_url:"https://gdbrowser.com/"+id,status:"pending",submitted_at:existing?.submitted_at||Date.now(),title:name||existing?.title||null,likes:Math.trunc(likes),metadata_json:savedMeta,level_data:levelData,last_checked_at:null,last_error:null};
+   const row={source_url:"https://gdbrowser.com/"+id,status:"pending",submitted_at:existing?.submitted_at||Date.now(),title:name||existing?.title||null,likes:Math.trunc(likes||existing?.likes||0),metadata_json:savedMeta,level_data:levelData,last_checked_at:null,last_error:null};
    const write=existing
     ?await db.from("levels").update(row).eq("level_id",id).select("level_id").single()
     :await db.from("levels").insert({level_id:id,...row}).select("level_id").single();
