@@ -1,0 +1,24 @@
+name: Probe uploader Supabase read performance
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/probe-uploader-supabase-reads.mjs"
+      - ".github/workflows/probe-uploader-supabase-reads.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run read-only Supabase query diagnostics
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/probe-uploader-supabase-reads.mjs
