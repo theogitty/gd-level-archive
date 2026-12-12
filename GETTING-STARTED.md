@@ -9,12 +9,12 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 - The archive website is online.
 - The database is connected.
 - The original Cloudflare archive has not been changed.
-- The original migration contained 561 level records. The latest read-only audit on 12 December 2026 at 19:41 UTC reported **554 pending** and **7 uploaded**.
+- The original migration contained 561 level records. The latest read-only audit on 12 December 2026 at 22:36 UTC reported **554 pending** and **7 uploaded**.
 - Of those 554 pending rows, **357 already contain full playable data** and **197 still need it**.
 - GDHistory's public index currently has **138 downloadable playable backups** for pending levels that still need data. The live catalogue is refreshed automatically every six hours.
 - The other **59 currently unmatched pending IDs** were all accepted by GDHistory's public priority-download queue on 12 December 2026 at 19:23 UTC. This means GDHistory accepted the requests; it does **not** yet prove that its downloader has retrieved the level strings or published downloadable backups. The next catalogue refreshes will detect any records that become available.
 - The Seven Seas (ID `77240636`) was imported successfully and its `.gdlvl` file was confirmed on Internet Archive: [open archive item](https://archive.org/details/gd-level-archive-77240636).
-- Six more items were archive-confirmed in a later uploader batch: [Trip](https://archive.org/details/gd-level-archive-55089784), [Fire Temple](https://archive.org/details/gd-level-archive-2842129), [Double Triple Trial](https://archive.org/details/gd-level-archive-28420508), [Desert Temple](https://archive.org/details/gd-level-archive-14880818), [Lava Temple](https://archive.org/details/gd-level-archive-4727649), and [Forest Temple](https://archive.org/details/gd-level-archive-11402965). The uploader batch was still running during the 19:41 UTC audit, so the final batch count may be higher.
+- Six more items were archive-confirmed in a later uploader batch: [Trip](https://archive.org/details/gd-level-archive-55089784), [Fire Temple](https://archive.org/details/gd-level-archive-2842129), [Double Triple Trial](https://archive.org/details/gd-level-archive-28420508), [Desert Temple](https://archive.org/details/gd-level-archive-14880818), [Lava Temple](https://archive.org/details/gd-level-archive-4727649), and [Forest Temple](https://archive.org/details/gd-level-archive-11402965). The one-time validation run was later cancelled after exceeding the workflow's 20-minute limit. Six additional levels were independently confirmed as archived; the revised uploader now retains source data and verifies file bytes, but it still needs a subsequent scheduled run to prove the new end-to-end path.
 - Direct Boomlings downloads from the archive's GitHub runner still return HTTP 403. GDHistory's separate downloader is being asked to retrieve the outstanding IDs through its own public queue.
 
 Website: https://theogitty.github.io/gd-level-archive/
@@ -35,7 +35,8 @@ The website shows the currently downloadable backups by default. The full histor
 4. Choose **Save .gdlvl** beside a level.
 5. If your browser displays raw text instead of downloading, right-click or long-press the link and choose **Save link as…**. Save the actual link target and keep the `.gdlvl` extension; do not save the displayed page as HTML.
 6. Repeat for a batch of levels, then scroll to **Import GDHistory .gdlvl backups**.
-7. Select the downloaded files together and tap **Import .gdlvl files**.
+7. Before importing, enter the existing owner passphrase in the **Manual upload check** section near the top of the page. Playable-data imports now require this authentication to protect the canonical archive database.
+8. Select the downloaded files together and tap **Import .gdlvl files**. The passphrase field is cleared after the import finishes.
 
 An import confirmation means the playable data has entered the queue, not that it has been uploaded to Internet Archive. The hourly uploader is configured to run at 17 minutes past each hour (UTC) and processes up to 15 levels per run, subject to Internet Archive limits. Manual runs also respect the per-hour lock. Do not download or import The Seven Seas again; it is already archived.
 
@@ -64,8 +65,9 @@ After downloading the files:
 
 1. Open the [archive website](https://theogitty.github.io/gd-level-archive/).
 2. Find **Import GMD level backups**.
-3. Choose all the downloaded `.gmd` files together.
-4. Tap **Import .gmd files** and wait for the result message.
+3. Enter the existing owner passphrase in the **Manual upload check** section near the top of the page.
+4. Choose all the downloaded `.gmd` files together.
+5. Tap **Import .gmd files** and wait for the result message. The passphrase field is cleared after the import finishes.
 
 The importer now handles the compressed level-string format used by these backup files. It expands the data in your browser and sends the playable data to the archive API. It does not need the game or your local save. Use a recent browser with `DecompressionStream` support. A file only counts as imported when the page confirms it; it only counts as archived after the Internet Archive item contains the `.gdlvl` file.
 
