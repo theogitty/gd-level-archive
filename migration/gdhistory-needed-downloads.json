@@ -1,12 +1,14 @@
 {
-  "generatedAt": "2026-12-12T18:10:01.357Z",
-  "source": "GDHistory public API",
-  "sourceArchiveRowCount": 561,
-  "searchMatchCount": 510,
-  "playablePublicCandidateCount": 502,
+  "generatedAt": "2026-12-12T19:18:13.873Z",
+  "source": "Live Supabase pending queue + GDHistory public API",
+  "scope": "pending queue rows without imported playable data; public GDHistory records only",
+  "pendingWithoutDataCount": 197,
+  "searchMatchCount": 146,
+  "playablePublicCandidateCount": 138,
   "downloadLinkCount": 138,
-  "noRecordCount": 0,
-  "errorCount": 0,
+  "candidateWithoutLinkCount": 0,
+  "unmatchedCount": 59,
+  "noRecord": [],
   "downloads": [
     {
       "id": "57127517",
@@ -1802,14 +1804,5 @@
       "gameVersion": 22,
       "downloadUrl": "https://history.geometrydash.eu/level/152364920/210241535/download/gdlvl/"
     }
-  ],
-  "noRecord": [],
-  "errors": [],
-  "scope": "Pending queued IDs lacking full playable data at the latest read-only audit",
-  "auditRunId": 49008973878,
-  "auditJobId": 150743236184,
-  "auditAt": "2026-12-12T18:17:24Z",
-  "readyPendingCount": 363,
-  "pendingWithoutDataCount": 197,
-  "outstandingGdHistoryDownloadCount": 138
+  ]
 }
