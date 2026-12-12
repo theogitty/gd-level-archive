@@ -66,8 +66,9 @@ try{
      "12":String(meta.officialSong??meta.songID??0),"13":String(gameVersionCode),"14":String(row.likes||0),
      "15":String(lengthCode),"17":/demon/.test(importedDifficulty)?"1":"0","18":String(meta.stars||0),
      "25":meta.auto?"1":"0","31":meta.twoPlayer?"1":"0","35":String(meta.customSong||0),"38":meta.verifiedCoins?"1":"0",
-     "39":String(meta.starsRequested||0),"42":String(meta.epicValue||0),"43":String(meta.demonType||0),
-     "45":String(meta.objects||0),"57":String(meta.timestamp||""),"28":meta.uploadDate||""
+     "37":String(meta.coins||0),"39":String(meta.starsRequested||0),"42":String(meta.epicValue||0),"43":String(meta.demonType||0),
+     "45":String(meta.objects||0),"46":String(meta.editorTime||0),"47":String(meta.totalEditorTime||0),"52":String(meta.songIDs||""),"53":String(meta.sfxIDs||""),
+     "57":String(meta.timestamp||""),"28":meta.uploadDate||""
     };
     console.log("Using GDEX-imported data for level "+id+".");
    }else{
