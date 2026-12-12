@@ -1,0 +1,29 @@
+name: Import queue levels from mapped public shards
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/import-hf-mapped-shards.mjs"
+      - ".github/workflows/import-hf-mapped-shards.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gdla-hf-mapped-shard-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check importer syntax
+        run: node --check scripts/import-hf-mapped-shards.mjs
+      - name: Stream mapped dataset shards and import matching pending rows
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/import-hf-mapped-shards.mjs
