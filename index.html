@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>GD Level Archive</title>
 <style>
 :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b0b0e;color:#f2f2f5}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}main{width:min(100%,600px)}header{display:flex;justify-content:flex-end;margin-bottom:24px}a{color:#aaa;text-decoration:none;font-size:13px}a:hover{color:white}textarea{width:100%;min-height:170px;resize:vertical;border:1px solid #34343d;border-radius:12px;background:#15151b;color:#f4f4f6;padding:16px;font:inherit;line-height:1.5}button{margin-top:12px;border:0;border-radius:9px;background:#eee;color:#111;padding:11px 18px;font-weight:700;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.note{font-size:12px;color:#777;line-height:1.6;margin-top:24px}
-input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd}h2{font-size:18px;margin:0 0 8px}section{margin-top:28px;padding-top:22px;border-top:1px solid #292930}section p{color:#aaa;font-size:13px;line-height:1.55}#gdexStatus{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}</style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@gd_level_archive_" target="_blank" rel="noopener">Internet Archive profile</a></header>
+input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd}h2{font-size:18px;margin:0 0 8px}section{margin-top:28px;padding-top:22px;border-top:1px solid #292930}section p{color:#aaa;font-size:13px;line-height:1.55}#gdexStatus{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.catalogue-controls{display:grid;grid-template-columns:1fr;gap:7px;margin:14px 0}.catalogue-controls label{font-size:12px;color:#aaa}.catalogue-controls input,.catalogue-controls select{width:100%;padding:11px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.catalogue-list{max-height:520px;overflow:auto;border-top:1px solid #292930}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px solid #24242b}.backup-row strong{display:block;font-size:13px;font-weight:650}.backup-meta{font-size:11px;color:#85858f;margin-top:3px}.backup-link{flex-shrink:0;border:1px solid #454550;border-radius:8px;padding:8px 10px;color:#eee;text-decoration:none;font-size:12px}.backup-archived{flex-shrink:0;color:#83c99a;font-size:11px}.backup-link:hover{border-color:#aaa;color:#fff}@media(min-width:520px){.catalogue-controls{grid-template-columns:1fr 1fr}.catalogue-controls label:nth-of-type(2){grid-column:2;grid-row:1}}</style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@gd_level_archive_" target="_blank" rel="noopener">Internet Archive profile</a></header>
 <!-- Local save import support enabled; deploy revision 2026-12-12 -->
 <h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
 <section aria-labelledby="manual-upload-heading">
@@ -26,6 +26,20 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <input id="gdhistoryFiles" type="file" accept=".gdlvl,application/x-gdlvl,application/octet-stream" multiple>
 <div style="text-align:right"><button id="importGdHistory" type="button">Import .gdlvl files</button></div>
 <p id="gdhistoryStatus" role="status" aria-live="polite"></p>
+</section>
+<section aria-labelledby="gdhistory-catalogue-heading">
+<h2 id="gdhistory-catalogue-heading">Find public GDHistory backups for queued levels</h2>
+<p>GDHistory has a public playable-data record for 502 of the 561 original queued IDs. Search the catalogue below and use <strong>Save .gdlvl</strong> beside a level to download its historical backup. The Seven Seas is marked as already archived.</p>
+<div class="catalogue-controls">
+ <label for="gdhistoryCatalogueSearch">Search by level, ID, or creator</label>
+ <input id="gdhistoryCatalogueSearch" type="search" placeholder="e.g. Payload, 77241646, Split72">
+ <label for="gdhistoryCatalogueCreator">Filter by creator</label>
+ <select id="gdhistoryCatalogueCreator"><option value="">All creators</option></select>
+</div>
+<p id="gdhistoryCatalogueStatus" role="status" aria-live="polite">Loading the verified download catalogue…</p>
+<div id="gdhistoryCatalogueList" class="catalogue-list"></div>
+<p class="note">Some browsers display the raw file instead of downloading it. In that case, right-click or long-press <strong>Save .gdlvl</strong> and choose <strong>Save link as…</strong>. Keep the <code>.gdlvl</code> extension; do not save the displayed page as HTML. Downloaded files can be selected together in the importer above.</p>
+<p><a href="migration/gdhistory-downloads.json" download>Download the complete catalogue as JSON</a></p>
 </section>
 <section aria-labelledby="local-save-heading">
 <h2 id="local-save-heading">Import your local created-level backup (GDColon)</h2>
@@ -413,4 +427,53 @@ localButton.addEventListener("click",async()=>{
  }catch(err){localStatus.textContent=err.message||String(err)}
  finally{localButton.disabled=false}
 });
+
+// Public GDHistory recovery catalogue. Links point to records whose stored level data was verified.
+const catalogueSearch=document.getElementById("gdhistoryCatalogueSearch");
+const catalogueCreator=document.getElementById("gdhistoryCatalogueCreator");
+const catalogueStatus=document.getElementById("gdhistoryCatalogueStatus");
+const catalogueList=document.getElementById("gdhistoryCatalogueList");
+const alreadyArchivedIds=new Set(["77240636"]);
+let catalogueRows=[];
+function renderGdHistoryCatalogue(){
+ const q=(catalogueSearch.value||"").trim().toLowerCase();
+ const author=catalogueCreator.value;
+ const filtered=catalogueRows.filter(row=>{
+  if(author&&row.author!==author)return false;
+  return !q||[row.title,row.id,row.author,row.gdHistoryName].some(value=>String(value||"").toLowerCase().includes(q));
+ });
+ catalogueStatus.textContent="Showing "+filtered.length+" of "+catalogueRows.length+" indexed levels. The Seven Seas is already archived.";
+ const fragment=document.createDocumentFragment();
+ for(const item of filtered){
+  const row=document.createElement("div");row.className="backup-row";
+  const details=document.createElement("div");
+  const title=document.createElement("strong");title.textContent=item.title||item.gdHistoryName||("Level "+item.id);
+  const meta=document.createElement("div");meta.className="backup-meta";
+  meta.textContent="ID "+item.id+" · "+(item.author||item.gdHistoryAuthor||"Unknown creator");
+  details.append(title,meta);row.append(details);
+  if(alreadyArchivedIds.has(String(item.id))){
+   const archived=document.createElement("span");archived.className="backup-archived";archived.textContent="Already archived";
+   row.append(archived);
+  }else{
+   const link=document.createElement("a");link.className="backup-link";link.href=item.downloadUrl;
+   link.target="_blank";link.rel="noopener noreferrer";link.textContent="Save .gdlvl";
+   row.append(link);
+  }
+  fragment.append(row);
+ }
+ catalogueList.replaceChildren(fragment);
+}
+if(catalogueSearch&&catalogueCreator&&catalogueStatus&&catalogueList){
+ catalogueSearch.addEventListener("input",renderGdHistoryCatalogue);
+ catalogueCreator.addEventListener("change",renderGdHistoryCatalogue);
+ fetch("migration/gdhistory-downloads.json",{cache:"no-store"})
+  .then(async response=>{if(!response.ok)throw Error("HTTP "+response.status);return response.json()})
+  .then(data=>{
+   catalogueRows=Array.isArray(data.downloads)?data.downloads.slice():[];
+   const authors=[...new Set(catalogueRows.map(row=>String(row.author||"Unknown creator")))].sort((a,b)=>a.localeCompare(b));
+   for(const author of authors){const option=document.createElement("option");option.value=author;option.textContent=author;catalogueCreator.append(option)}
+   renderGdHistoryCatalogue();
+  })
+  .catch(error=>{catalogueStatus.textContent="The recovery catalogue could not be loaded ("+(error.message||String(error))+"). The direct JSON catalogue link above may still be available."});
+}
 </script></body></html>
