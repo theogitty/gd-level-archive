@@ -40,7 +40,7 @@ Deno.serve(async(req)=>{
   const token=Deno.env.get("GITHUB_DISPATCH_TOKEN");
   if(!token)return reply({error:"Manual upload is not configured yet. Add the GitHub dispatch token to Supabase function secrets."},503);
   const now=Date.now();
-  const {data:recent,error:recentErr}=await db.from("hourly_runs").select("started_at").like("outcome","manual:%").order("started_at",{ascending:false}).limit(1).maybeSingle();
+  const {data:recent,error:recentErr}=await db.from("hourly_runs").select("started_at").like("outcome","manual:%").not("outcome","like","manual:dispatch_failed%").order("started_at",{ascending:false}).limit(1).maybeSingle();
   if(recentErr)throw recentErr;
   if(recent&&now-Number(recent.started_at)<10*60*1000)return reply({error:"A manual upload was requested recently. Please wait up to 10 minutes before trying again.",retryAfterSeconds:Math.ceil((10*60*1000-(now-Number(recent.started_at)))/1000)},429);
   const slot=now;
@@ -53,9 +53,9 @@ Deno.serve(async(req)=>{
   });
   if(!dispatch.ok){
    await db.from("hourly_runs").update({outcome:"manual:dispatch_failed"}).eq("hour_slot",slot);
-   const detail=(await dispatch.text()).slice(0,250);
+   const detail=(await dispatch.text()).slice(0,350);
    console.error("GitHub workflow dispatch failed",dispatch.status,detail);
-   return reply({error:"GitHub did not accept the upload request (HTTP "+dispatch.status+"). Check the dispatch token permissions."},502);
+   return reply({error:"GitHub rejected the workflow dispatch (HTTP "+dispatch.status+"): "+detail},502);
   }
   return reply({accepted:true,message:"Manual upload check queued. It will still respect Internet Archive upload limits and the 15-level run limit.",requestedAt:new Date(now).toISOString()});
  }
