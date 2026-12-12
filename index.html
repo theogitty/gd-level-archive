@@ -29,7 +29,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 </section>
 <section aria-labelledby="gdhistory-catalogue-heading">
 <h2 id="gdhistory-catalogue-heading">Find public GDHistory backups for queued levels</h2>
-<p>The list below shows the <strong>138 queued levels still missing playable data</strong>, based on the read-only queue audit from 12 December 2026 at 18:17 UTC. Use <strong>Save .gdlvl</strong> beside a level to download its historical backup. The complete 502-record GDHistory index remains available as JSON below.</p>
+<p>This list is refreshed automatically every six hours from the live archive queue and GDHistory's public search API. It includes public records with stored playable data that are still missing from the archive database. Use <strong>Save .gdlvl</strong> beside a level to download its historical backup; after you import it, it will disappear from the list on the next refresh. The complete historical GDHistory catalogue remains available as JSON below.</p>
 <div class="catalogue-controls">
  <label for="gdhistoryCatalogueSearch">Search by level, ID, or creator</label>
  <input id="gdhistoryCatalogueSearch" type="search" placeholder="e.g. Payload, 77241646, Split72">
@@ -435,6 +435,8 @@ const catalogueStatus=document.getElementById("gdhistoryCatalogueStatus");
 const catalogueList=document.getElementById("gdhistoryCatalogueList");
 const alreadyArchivedIds=new Set(["77240636"]);
 let catalogueRows=[];
+let cataloguePendingWithoutData=0;
+let catalogueGeneratedAt="";
 function renderGdHistoryCatalogue(){
  const q=(catalogueSearch.value||"").trim().toLowerCase();
  const author=catalogueCreator.value;
@@ -442,7 +444,10 @@ function renderGdHistoryCatalogue(){
   if(author&&row.author!==author)return false;
   return !q||[row.title,row.id,row.author,row.gdHistoryName].some(value=>String(value||"").toLowerCase().includes(q));
  });
- catalogueStatus.textContent="Showing "+filtered.length+" of "+catalogueRows.length+" outstanding levels from the read-only queue audit (12 Dec 2026, 18:17 UTC). This list is a snapshot and may include a level you have imported since that audit.";
+ const pendingWithoutData=Number(cataloguePendingWithoutData||catalogueRows.length);
+ const updatedAt=catalogueGeneratedAt?new Date(catalogueGeneratedAt):null;
+ const updatedLabel=updatedAt&&!Number.isNaN(updatedAt.getTime())?updatedAt.toLocaleString():"not yet recorded";
+ catalogueStatus.textContent="Showing "+filtered.length+" of "+catalogueRows.length+" downloadable backups. The live queue currently has "+pendingWithoutData+" pending level(s) without playable data. Catalogue last changed: "+updatedLabel+". It refreshes every six hours.";
  const fragment=document.createDocumentFragment();
  for(const item of filtered){
   const row=document.createElement("div");row.className="backup-row";
@@ -470,6 +475,8 @@ if(catalogueSearch&&catalogueCreator&&catalogueStatus&&catalogueList){
   .then(async response=>{if(!response.ok)throw Error("HTTP "+response.status);return response.json()})
   .then(data=>{
    catalogueRows=Array.isArray(data.downloads)?data.downloads.slice():[];
+   cataloguePendingWithoutData=Number(data.pendingWithoutDataCount||catalogueRows.length);
+   catalogueGeneratedAt=String(data.generatedAt||"");
    const authors=[...new Set(catalogueRows.map(row=>String(row.author||"Unknown creator")))].sort((a,b)=>a.localeCompare(b));
    for(const author of authors){const option=document.createElement("option");option.value=author;option.textContent=author;catalogueCreator.append(option)}
    renderGdHistoryCatalogue();
