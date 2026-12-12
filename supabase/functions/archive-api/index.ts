@@ -12,7 +12,7 @@ async function normalizeInput(v:string){
  let id=v.trim();try{const u=new URL(id);if(!["gdbrowser.com","www.gdbrowser.com"].includes(u.hostname))throw Error();id=u.pathname.split("/").filter(Boolean).pop()||""}catch{}
  if(!/^[0-9]{1,12}$/.test(id))throw Error("Only numeric level IDs and GDBrowser level links are supported.");
  const d=await gdb("/level/"+encodeURIComponent(id));
- return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
+ return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
 }
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response(null,{headers:cors});
@@ -48,6 +48,7 @@ Deno.serve(async(req)=>{
     length:String(inputMeta.length||"").slice(0,20),
     stars:Number.isFinite(Number(inputMeta.stars))?Number(inputMeta.stars):0,
     gameVersion:String(inputMeta.gameVersion||"").slice(0,20),
+    downloads:Number(inputMeta.downloads||0),version:Number(inputMeta.version||1),officialSong:Number(inputMeta.officialSong||0),customSong:String(inputMeta.customSong||"0"),twoPlayer:Boolean(inputMeta.twoPlayer),auto:Boolean(inputMeta.auto),verifiedCoins:Boolean(inputMeta.verifiedCoins),starsRequested:Number(inputMeta.starsRequested||0),epicValue:Number(inputMeta.epicValue||0),demonType:Number(inputMeta.demonType||0),objects:Number(inputMeta.objects||0),timestamp:Number(inputMeta.timestamp||0),
     uploadDate:String(inputMeta.uploadDate||"").slice(0,100),
     importSource:body.importSource==="GDColon CCLocalLevels JSON"?"GDColon CCLocalLevels JSON":body.importSource==="GDShare .gmd"?"GDShare .gmd":"GDEX .gmd"
    };
@@ -89,7 +90,7 @@ Deno.serve(async(req)=>{
    for(const input of body.levels){if(!input||typeof input!=="object")continue;let d:any=input;if(!/^[0-9]{1,12}$/.test(String(d.id||"")))continue;
     const id=String(d.id);if(seen.has(id))continue;seen.add(id);
     const likes=Number(d.likes||0);if(!Number.isFinite(likes))return reply({error:"Invalid like count for level "+id+"."},400);
-    const meta={name:String(d.name||d.title||"").slice(0,500),author:String(d.author||"").slice(0,200),description:String(d.description||"").slice(0,4000),playerID:String(d.playerID||"").slice(0,32),accountID:String(d.accountID||"").slice(0,32),difficulty:String(d.difficulty||"").slice(0,40),length:String(d.length||"").slice(0,20),stars:Number.isFinite(Number(d.stars))?Number(d.stars):0,gameVersion:String(d.gameVersion||"").slice(0,20),uploadDate:String(d.uploadDate||"").slice(0,100)};
+    const meta={name:String(d.name||d.title||"").slice(0,500),author:String(d.author||"").slice(0,200),description:String(d.description||"").slice(0,4000),playerID:String(d.playerID||"").slice(0,32),accountID:String(d.accountID||"").slice(0,32),difficulty:String(d.difficulty||"").slice(0,40),length:String(d.length||"").slice(0,20),stars:Number.isFinite(Number(d.stars))?Number(d.stars):0,gameVersion:String(d.gameVersion||"").slice(0,20),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:Boolean(d.auto)||String(d.difficulty||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:String(d.uploadDate||"").slice(0,100)};
     normalized.push({level_id:id,source_url:"https://gdbrowser.com/"+id,status:"pending",submitted_at:Date.now(),title:meta.name||null,likes:Math.trunc(d.likes<0?-Math.abs(likes):likes),metadata_json:meta});
    }
    if(!normalized.length)return reply({error:"No valid level metadata was supplied."},400);
