@@ -1,6 +1,6 @@
 // Public intake API for GD Level Archive. Deploy as Supabase Edge Function "archive-api".
 import { createClient } from "npm:@supabase/supabase-js@2";
-const cors={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, x-client-info, apikey, content-type","access-control-allow-methods":"POST, OPTIONS","content-type":"application/json; charset=utf-8","cache-control":"no-store"};
+const cors={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, x-client-info, apikey, content-type","access-control-allow-methods":"GET, POST, OPTIONS","content-type":"application/json; charset=utf-8","cache-control":"no-store"};
 const reply=(data:any,status=200)=>new Response(JSON.stringify(data),{status,headers:cors});
 const supabaseUrl=Deno.env.get("SUPABASE_URL")!;
 const secretKeys=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}");
