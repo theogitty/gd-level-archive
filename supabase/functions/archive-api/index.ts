@@ -39,7 +39,7 @@ Deno.serve(async(req)=>{
     stars:Number.isFinite(Number(inputMeta.stars))?Number(inputMeta.stars):0,
     gameVersion:String(inputMeta.gameVersion||"").slice(0,20),
     uploadDate:String(inputMeta.uploadDate||"").slice(0,100),
-    importSource:"GDEX .gmd"
+    importSource:body.importSource==="GDColon CCLocalLevels JSON"?"GDColon CCLocalLevels JSON":"GDEX .gmd"
    };
    const likes=Number(body.likes||0);if(!Number.isFinite(likes))return reply({error:"Invalid like count."},400);
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
@@ -59,15 +59,15 @@ Deno.serve(async(req)=>{
     ?await db.from("levels").update(row).eq("level_id",id).select("level_id").single()
     :await db.from("levels").insert({level_id:id,...row}).select("level_id").single();
    if(write.error)throw write.error;
-   return reply({imported:true,id,source:"GDEX GMD",message:"Full GDEX level data saved. The hourly uploader will archive it without requesting Boomlings."});
+   return reply({imported:true,id,source:meta.importSource,message:"Full GDEX level data saved. The hourly uploader will archive it without requesting Boomlings."});
   }
   if(path.endsWith("/levels/check")){
    if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>1000)return reply({error:"Supply between 1 and 1,000 level IDs."},400);
    const ids=[...new Set(body.ids.map((x:any)=>String(x)))];if(ids.some((x:string)=>!/^[0-9]{1,12}$/.test(x)))return reply({error:"Invalid level ID."},400);
-   const known=new Set<string>();
-   for(let i=0;i<ids.length;i+=100){const {data,error}=await db.from("levels").select("level_id").in("level_id",ids.slice(i,i+100));if(error)throw error;for(const x of data||[])known.add(String(x.level_id))}
+   const known=new Set<string>(),pendingKnown=new Set<string>();
+   for(let i=0;i<ids.length;i+=100){const {data,error}=await db.from("levels").select("level_id,status").in("level_id",ids.slice(i,i+100));if(error)throw error;for(const x of data||[]){const id=String(x.level_id);known.add(id);if(x.status==="pending")pendingKnown.add(id)}}
    const {count,error}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");if(error)throw error;
-   return reply({checked:ids.length,known:[...known],queuePending:count||0,queueRemaining:Math.max(0,10000-(count||0))});
+   return reply({checked:ids.length,known:[...known],pending:[...pendingKnown],queuePending:count||0,queueRemaining:Math.max(0,10000-(count||0))});
   }
   if(path.endsWith("/levels")){
    if(!Array.isArray(body.levels)||!body.levels.length)return reply({error:"No level metadata was supplied."},400);
