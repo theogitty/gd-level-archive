@@ -51,6 +51,26 @@ This was a read-only search-index audit. It did not download level files, call t
 
 The read-only audit implementation is `scripts/gdhistory-index-audit.mjs`, with workflow `.github/workflows/gdhistory-index-audit.yml`. It can be manually re-run from GitHub Actions.
 
+## Additional public dataset metadata cross-check (2026-12-12)
+
+A separate audit compared the same 561 IDs against two metadata-only subsets in the community dataset [yusp48/geometry-dash-levels](https://huggingface.co/datasets/yusp48/geometry-dash-levels):
+
+| Metadata subset | Rows scanned | Queue IDs matched |
+|---|---:|---:|
+| `2024_300k_nodata` | 330,925 | 266 |
+| `2026_50k_rated_nodata` | 53,183 | 250 |
+| Unique IDs across both | — | **364** |
+
+- 152 IDs appear in both datasets.
+- 114 appear only in the 2024 subset.
+- 98 appear only in the 2026 subset.
+- 197 of the 561 queue IDs appear in neither metadata subset.
+- The 364 matches comprise 301 Split72 levels, 48 RobsVault levels, 10 Michigun levels, and 5 ALDTne levels. No levels attributed to `theoisaninja456` matched these two dumps.
+
+**This is metadata coverage only, not a level-string retrieval.** Both scanned files omit `level_string`. Their companion full-data subsets are approximately 43 GB (2024) and 19.1 GB (2026). The repository did not provide a clearly declared redistribution license in its dataset metadata or file listing, so this migration does not download those raw strings or upload them to Internet Archive. The audit outputs are available in the artifact for [workflow run 48962406645](https://github.com/theogitty/gd-level-archive/actions/runs/48962406645).
+
+The audit implementation is `scripts/hf-dataset-audit.mjs`, with workflow `.github/workflows/hf-dataset-audit.yml`. It scans metadata-only files, records queue-ID matches, and makes no writes to Supabase or Internet Archive.
+
 ## Important operational constraints
 
 - Keep the existing Cloudflare Worker and D1 unchanged until the replacement is verified and reconciled.
