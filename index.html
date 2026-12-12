@@ -296,6 +296,9 @@ localButton.addEventListener("click",async()=>{
       length:String(row.length||"").slice(0,20),
       stars:Number.isFinite(Number(row.stars))?Number(row.stars):0,
       gameVersion:String(row.gameVersion||"").slice(0,20),
+      downloads:Number(row.downloads||0),version:Number(row.version||1),officialSong:Number(row.officialSong||0),customSong:String(row.customSong||"0"),
+      twoPlayer:Boolean(row.twoPlayer),auto:String(row.difficulty||"").toLowerCase()==="auto",verifiedCoins:Boolean(row.verifiedCoins),starsRequested:Number(row.starsRequested||0),
+      epicValue:Number(row.epicValue||0),demonType:Number(row.demonType||0),objects:Number(row.objects||0),timestamp:Number(row.timestamp||0),
       uploadDate:""
      };
      const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,name:metadata.name,levelData,metadata,likes:Number(row.likes||0),importSource:LOCAL_IMPORT_SOURCE})});
