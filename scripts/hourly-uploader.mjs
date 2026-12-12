@@ -57,12 +57,17 @@ try{
    if(typeof row.level_data==="string"&&row.level_data.length>10){
     const importedDifficulty=String(meta.difficulty||"").toLowerCase();
     const importedNumerator=({easy:10,normal:20,hard:30,harder:40,insane:50,auto:0})[importedDifficulty]??0;
+    const lengthCode=({tiny:0,short:1,medium:2,long:3,xl:4})[String(meta.length||"").toLowerCase()]??0;
+    const gameVersionCode=Number(String(meta.gameVersion||"").replaceAll(".",""))||0;
     fields={
      "1":id,"2":meta.name||row.title||"Untitled Geometry Dash level","3":Buffer.from(String(meta.description||""),"utf8").toString("base64"),
-     "4":deflateSync(Buffer.from(row.level_data,"utf8")).toString("base64").replace(/\+/g,"-").replace(/\//g,"_"),
-     "6":meta.playerID||"0","9":String(importedNumerator),"10":String(meta.downloads||0),
-     "12":String(meta.officialSong??meta.songID??meta.customSongID??0),"14":String(row.likes||0),
-     "15":String(meta.downloads||0),"17":/demon/.test(importedDifficulty)?"1":"0","28":meta.uploadDate||""
+     "4":deflateSync(Buffer.from(row.level_data,"utf8")).toString("base64").replaceAll("+","-").replaceAll("/","_"),
+     "5":String(meta.version||1),"6":meta.playerID||"0","9":String(importedNumerator),"10":String(meta.downloads||0),
+     "12":String(meta.officialSong??meta.songID??0),"13":String(gameVersionCode),"14":String(row.likes||0),
+     "15":String(lengthCode),"17":/demon/.test(importedDifficulty)?"1":"0","18":String(meta.stars||0),
+     "25":meta.auto?"1":"0","31":meta.twoPlayer?"1":"0","35":String(meta.customSong||0),"38":meta.verifiedCoins?"1":"0",
+     "39":String(meta.starsRequested||0),"42":String(meta.epicValue||0),"43":String(meta.demonType||0),
+     "45":String(meta.objects||0),"57":String(meta.timestamp||""),"28":meta.uploadDate||""
     };
     console.log("Using GDEX-imported data for level "+id+".");
    }else{
