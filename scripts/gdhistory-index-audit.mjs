@@ -96,7 +96,7 @@ const summary = {
   indexed_public_without_cached_level_string: publicWithoutString.length,
   indexed_without_public_flag: publicFlagMissing.length,
   not_found_in_search_index: notIndexed.length,
-  note: "Search-index availability is only a candidate indicator. The index does not expose GDHistory's is_public flag, and cache_search_available can include older non-public levels. No per-level endpoints or file downloads were used; no Supabase or Internet Archive data was changed.",
+  note: "Search results include is_public because GDHistory indexes its serialized level record. These are index snapshots and may lag current visibility or cache state. A public flag plus a cached-string flag is a stronger candidate, not a verified download. No per-level detail/record endpoints or file downloads were used; no Supabase or Internet Archive data was changed.",
   matches: indexed,
   not_indexed_ids: notIndexed,
 };
@@ -130,7 +130,7 @@ const markdown = [
   `| Missing public flag in result | ${summary.indexed_without_public_flag} |`,
   `| Not found in search index | ${summary.not_found_in_search_index} |`,
   "",
-  "> **Important:** These are search-index indicators only, not verified public downloads. GDHistory's index does not expose its `is_public` flag. No level record/detail endpoints or file downloads were requested. No Supabase or Internet Archive data was changed.",
+  "> **Important:** These are GDHistory search-index snapshots, not live download tests. The index includes `is_public`, but values may lag changes. Public entries with a cached string are candidates only; no level record/detail endpoints or file downloads were requested. No Supabase or Internet Archive data was changed.",
   "",
   "Full results are attached as the `gdhistory-index-audit` workflow artifact (JSON and CSV).",
 ].join("\n");
