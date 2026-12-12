@@ -76,7 +76,14 @@ function decodeGdlvl(encodedFile, expectedId) {
     !levelData.includes(";") ||
     !levelData.includes(",")
   ) {
-    throw new Error("Decoded playable data failed basic format/size validation for level " + expectedId + ".");
+    throw new Error(
+      "Decoded playable data failed validation for level " + expectedId +
+      " (length=" + levelData.length +
+      ", semicolon=" + levelData.includes(";") +
+      ", comma=" + levelData.includes(",") +
+      ", k4Prefix=" + k4.slice(0, 24) +
+      ", decodedPrefix=" + JSON.stringify(levelData.slice(0, 48)) + ")."
+    );
   }
   return levelData;
 }
