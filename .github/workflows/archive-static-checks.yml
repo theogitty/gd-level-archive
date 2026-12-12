@@ -19,5 +19,7 @@ jobs:
           node-version: 22
       - name: Check uploader JavaScript syntax
         run: node --check scripts/hourly-uploader.mjs
+      - name: Test synthetic .gdlvl serialization
+        run: node scripts/test-gdlvl-format.mjs
       - name: Check frontend JavaScript syntax
         run: node scripts/check-html.mjs
