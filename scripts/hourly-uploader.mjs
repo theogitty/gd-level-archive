@@ -32,9 +32,15 @@ async function findExistingArchiveFile(identifier,levelId){
  const prior=m.files.find(f=>f&&typeof f.name==="string"&&(f.name.endsWith(suffix)||f.name===String(levelId)+".gdlvl"));
  return prior?.name||null;
 }
-const now=Date.now(),slot=Math.floor(now/3600000);
-const lock=await rest("hourly_runs?on_conflict=hour_slot",{method:"POST",headers:{"prefer":"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({hour_slot:slot,started_at:now,outcome:"running"})});
-if(!lock?.length){console.log("This hourly slot has already been processed.");process.exit(0)}
+const now=Date.now(),forcedSlot=Number(process.env.FORCE_UPLOAD_SLOT||0),isForced=Number.isSafeInteger(forcedSlot)&&forcedSlot>0,slot=isForced?forcedSlot:Math.floor(now/3600000);
+if(isForced){
+ const claimed=await rest("hourly_runs?hour_slot=eq."+slot+"&outcome=eq.manual%3Arequested",{method:"PATCH",headers:{"prefer":"return=representation"},body:JSON.stringify({outcome:"running"})});
+ if(!claimed?.length){console.log("Manual upload reservation is missing or already claimed.");process.exit(0)}
+ console.log("Running a manually requested upload check.");
+}else{
+ const lock=await rest("hourly_runs?on_conflict=hour_slot",{method:"POST",headers:{"prefer":"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({hour_slot:slot,started_at:now,outcome:"running"})});
+ if(!lock?.length){console.log("This hourly slot has already been processed.");process.exit(0)}
+}
 try{
  const pending=[];
  for(let offset=0;offset<10000;offset+=1000){
