@@ -50,7 +50,7 @@ Deno.serve(async(req)=>{
     gameVersion:String(inputMeta.gameVersion||"").slice(0,20),
     downloads:Number(inputMeta.downloads||0),version:Number(inputMeta.version||1),officialSong:Number(inputMeta.officialSong||0),customSong:String(inputMeta.customSong||"0"),twoPlayer:Boolean(inputMeta.twoPlayer),auto:Boolean(inputMeta.auto),verifiedCoins:Boolean(inputMeta.verifiedCoins),starsRequested:Number(inputMeta.starsRequested||0),epicValue:Number(inputMeta.epicValue||0),demonType:Number(inputMeta.demonType||0),objects:Number(inputMeta.objects||0),timestamp:Number(inputMeta.timestamp||0),
     uploadDate:String(inputMeta.uploadDate||"").slice(0,100),
-    importSource:body.importSource==="GDColon CCLocalLevels JSON"?"GDColon CCLocalLevels JSON":body.importSource==="GDShare .gmd"?"GDShare .gmd":"GDEX .gmd"
+    importSource:body.importSource==="GDHistory .gdlvl"?"GDHistory .gdlvl":body.importSource==="GDColon CCLocalLevels JSON"?"GDColon CCLocalLevels JSON":body.importSource==="GDShare .gmd"?"GDShare .gmd":"GDEX .gmd"
    };
    const likes=Number(body.likes||0);if(!Number.isFinite(likes))return reply({error:"Invalid like count."},400);
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
