@@ -30,7 +30,7 @@ async function read(path, options = {}) {
   return body ? JSON.parse(body) : null;
 }
 
-const pending = await read("levels?select=level_id,title,level_data,metadata_json&status=eq.pending&limit=1000");
+const pending = await read("levels?select=level_id,status,title,level_data,metadata_json&status=eq.pending&limit=1000");
 const targetRows = new Map((pending || []).filter((row) => targetIds.has(String(row.level_id))).map((row) => [String(row.level_id), row]));
 console.log("Target pending records found:", targetRows.size, "of", targetIds.size);
 
