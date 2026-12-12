@@ -41,7 +41,7 @@ try{
   const page=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at,level_data&status=eq.pending&order=last_checked_at.asc.nullsfirst,likes.desc.nullslast,submitted_at.asc,level_id.asc&limit=1000",{headers:{"range-unit":"items","range":offset+"-"+(offset+999)}});
   pending.push(...page);if(page.length<1000)break;
  }
- const count=pending.length, cooldown=Math.max(6,Math.ceil(count/15)+2),cutoff=Date.now()-cooldown*3600000;
+ const count=pending.length, importedCount=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0).length, cooldown=Math.max(6,Math.ceil(importedCount/15)+2),cutoff=Date.now()-cooldown*3600000;
  // Do not repeatedly hit Boomlings while its API is returning HTTP 403. Only
  // process rows that already contain full level data from an approved import.
  const selected=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0&&(!x.last_checked_at||Number(x.last_checked_at)<=cutoff)).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)).slice(0,15);
