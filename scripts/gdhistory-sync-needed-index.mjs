@@ -195,7 +195,10 @@ for (let index = 0; index < candidates.length; index++) {
 
 downloads.sort((a, b) => Number(a.id) - Number(b.id));
 const linkedIds = new Set(downloads.map((item) => String(item.id)));
-const unmatchedCount = pendingIds.filter((id) => !candidateById.has(id)).length;
+const unmatched = pendingRows
+  .filter((row) => !candidateById.has(row.id))
+  .map(({ id, title, author }) => ({ id, title, author }));
+const unmatchedCount = unmatched.length;
 const candidateWithoutLinkCount = candidates.filter((item) => !linkedIds.has(item.id)).length;
 
 const stable = {
@@ -207,6 +210,7 @@ const stable = {
   downloadLinkCount: downloads.length,
   candidateWithoutLinkCount,
   unmatchedCount,
+  unmatched,
   noRecord,
   downloads,
 };
@@ -219,6 +223,7 @@ const priorStable = {
   downloadLinkCount: oldIndex.downloadLinkCount,
   candidateWithoutLinkCount: oldIndex.candidateWithoutLinkCount,
   unmatchedCount: oldIndex.unmatchedCount,
+  unmatched: oldIndex.unmatched ?? [],
   noRecord: oldIndex.noRecord ?? [],
   downloads: oldDownloads,
 };
