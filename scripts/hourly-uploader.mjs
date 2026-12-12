@@ -1,5 +1,5 @@
 // Hourly Internet Archive uploader. Runs on GitHub Actions (Node 22).
-import { deflateSync } from "node:zlib";
+import { deflateSync, gzipSync } from "node:zlib";
 const base=process.env.SUPABASE_URL, key=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
 const access=process.env.IA_S3_ACCESS_KEY, secret=process.env.IA_S3_SECRET_KEY;
 if(!base||!key||!access||!secret)throw Error("Missing required repository secrets: SUPABASE_URL, SUPABASE_SECRET_KEY, IA_S3_ACCESS_KEY, IA_S3_SECRET_KEY.");
@@ -52,6 +52,12 @@ async function findExistingArchiveFile(identifier,levelId){
  if(r.status===404)return null;
  if(!r.ok)throw Error("Internet Archive duplicate check returned HTTP "+r.status+"; refusing to upload until checked.");
  const m=await r.json();
+ // Dark/restricted items can return HTTP 200 without a files array. Never treat
+ // those responses as empty new items, because doing so could target an item
+ // that already exists but is not publicly visible.
+ if(m&&typeof m==="object"&&(m.is_dark===true||Number(m.is_dark)===1)){
+  throw Error("Internet Archive item is dark or restricted; refusing to upload or overwrite it.");
+ }
  // Internet Archive's Metadata API returns an empty object/array when an
  // identifier does not exist yet. That means there cannot be a duplicate file.
  if(m&&typeof m==="object"&&(Array.isArray(m)?m.length===0:Object.keys(m).length===0))return null;
@@ -135,7 +141,7 @@ try{
    const levelDifficulty=difficultyMap[difficultyNumerator]??textDifficulty[String(meta.difficulty||"").toLowerCase()]??0;
    const entries=[["k1",fields["1"],1],["k2",title],["k3",fields["3"]||""],["k4",fields["4"]],["k5",String(meta.author||"").slice(0,200)],["k6",fields["6"]||meta.playerID||0,1],["k7",isDemon?6:levelDifficulty,1],["k8",fields["12"],1],["k11",fields["10"],1],["k13",true,2],["k14",false,2],["k15",true,2],["k16",fields["5"],1],["k17",fields["13"],1],["k21",2,1],["k22",fields["14"]!==undefined?fields["14"]:(row.likes||0),1],["k23",Number(fields["15"]||0),1],["k25",isDemon,2],["k26",fields["18"],1],["k27",fields["19"],1],["k33",Number(fields["25"]||0)===1,2],["k42",fields["30"],1],["k43",Number(fields["31"]||0)===1,2],["k45",fields["35"],1],["k48",fields["45"],1],["k50",51,1],["k60",meta.accountID||0,1],["k64",fields["37"],1],["k65",Number(fields["38"]||0)===1,2],["k66",fields["39"],1],["k72",Number(fields["40"]||0)===1,2],["k75",fields["42"],1],["k76",fields["43"],1],["k80",fields["46"],1],["k81",fields["47"],1],["k104",fields["52"]||""],["k105",fields["53"]||""],["k95",fields["57"],1]];
    const plist='<?xml version="1.0" encoding="UTF-8"?>'+'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'+'<plist version="1.0" gjver="2.0"><dict>'+entries.map(([k,v,t])=>'<key>'+k+'</key>'+(t===1?'<integer>'+Math.trunc(Number(v)||0)+'</integer>':t===2?(v?'<true/>':'<false/>'):'<string>'+xmlEscape(v)+'</string>')).join("")+'</dict></plist>';
-   const gz=new CompressionStream("gzip"),writer=gz.writable.getWriter();await writer.write(new TextEncoder().encode(plist));await writer.close();const bytes=new Uint8Array(await new Response(gz.readable).arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));const file=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_");
+   const bytes=gzipSync(Buffer.from(plist,"utf8"),{level:9});const file=bytes.toString("base64").replace(/\+/g,"-").replace(/\//g,"_");
    const safe=title.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9._ -]/g,"").trim().replace(/\s+/g,"-").slice(0,100)||"Geometry-Dash-Level",filename=safe+"-"+id+".gdlvl";
    await uploadToArchive(identifier,filename,file,title,[creator,id,difficultyLabel,date].join(" - "));
    await patch(id,{status:"uploaded",title,archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null,level_data:null});uploaded++;
