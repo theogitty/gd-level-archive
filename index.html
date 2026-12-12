@@ -12,7 +12,14 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div style="text-align:right"><button id="importGdex" type="button">Import GDEX .gmd files</button></div>
 <p id="gdexStatus" role="status" aria-live="polite"></p>
 </section>
-<p class="note">Known level IDs are skipped. The hourly archive job processes up to 15 highest-liked pending levels. Creator-profile and in-game list imports are not yet enabled in this replacement frontend. Boomlings may currently reject download requests with HTTP 403; blocked requests are reported and are not marked as archived.</p>
+<section aria-labelledby="local-save-heading">
+<h2 id="local-save-heading">Import your local created-level backup (GDColon)</h2>
+<p>On <a href="https://gdcolon.com/gdsave/" target="_blank" rel="noopener">GDColon Save Explorer</a>, open your own <code>CCLocalLevels.dat</code>, choose <strong>Created Levels → Download → Fancy Data (.json)</strong>, and set <strong>Include full level data</strong> to <strong>True</strong>. Select the resulting <code>*_levels.json</code> file here. The save is read locally in your browser. This importer only sends levels that have a numeric online ID, are marked uploaded, are not marked unlisted or edited, and already exist as pending entries in this archive queue. Unuploaded drafts and unlisted levels are skipped.</p>
+<input id="localLevelFiles" type="file" accept=".json,application/json" multiple>
+<div style="text-align:right"><button id="importLocalLevels" type="button">Import matching local levels</button></div>
+<p id="localLevelStatus" role="status" aria-live="polite"></p>
+</section>
+<p class="note">Known level IDs are skipped. The hourly archive job processes up to 15 highest-liked pending levels. Creator-profile and in-game list imports are not yet enabled in this replacement frontend. Boomlings may currently reject download requests with HTTP 403; blocked requests are reported and are not marked as archived.</p> The hourly archive job processes up to 15 highest-liked pending levels. Creator-profile and in-game list imports are not yet enabled in this replacement frontend. Boomlings may currently reject download requests with HTTP 403; blocked requests are reported and are not marked as archived.</p>
 </main><script>
 const API="https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
@@ -78,5 +85,106 @@ gdexButton.addEventListener("click",async()=>{
   gdexStatus.textContent="Imported "+done+" of "+files.length+" file(s)."+(errors.length?" Errors: "+errors.join(" | "):" The hourly uploader will process imported levels first.");
   if(done===files.length)gdexFiles.value="";
  }finally{gdexButton.disabled=false}
+});
+const localFiles=document.getElementById("localLevelFiles"),localButton=document.getElementById("importLocalLevels"),localStatus=document.getElementById("localLevelStatus");
+const LOCAL_IMPORT_SOURCE="GDColon CCLocalLevels JSON";
+const LOCAL_LEVEL_MAX=7_000_000;
+const LOCAL_JSON_MAX=50*1024*1024;
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function gdFlag(value){return value===true||value===1||value==="1"||value==="true";}
+function base64UrlBytes(value){
+ let encoded=String(value||"").replace(/\\s/g,"").replace(/-/g,"+").replace(/_/g,"/");
+ encoded+="=".repeat((4-encoded.length%4)%4);
+ const binary=atob(encoded),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return bytes;
+}
+async function decodeLocalLevelData(stored){
+ let raw=String(stored||"").trim();
+ if(raw.startsWith("H4sIA")){
+  if(typeof DecompressionStream==="undefined")throw Error("This browser cannot decompress the saved level data. Update Safari or Chrome and try again.");
+  const compressed=base64UrlBytes(raw);
+  const reader=new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+  const chunks=[];let total=0;
+  try{
+   while(true){
+    const part=await reader.read();if(part.done)break;
+    total+=part.value.byteLength;
+    if(total>LOCAL_LEVEL_MAX){await reader.cancel();throw Error("A level expands beyond the 7 MB archive limit.");}
+    chunks.push(part.value);
+   }
+  }finally{reader.releaseLock()}
+  const combined=new Uint8Array(total);let offset=0;
+  for(const chunk of chunks){combined.set(chunk,offset);offset+=chunk.length}
+  raw=new TextDecoder("utf-8",{fatal:false}).decode(combined);
+ }
+ raw=raw.trim();
+ if(raw.length<20||raw.length>LOCAL_LEVEL_MAX||!raw.includes(";")||!raw.includes(","))throw Error("The saved entry does not contain a valid full level string, or it exceeds the 7 MB limit.");
+ return raw;
+}
+async function pendingQueueIds(ids){
+ const pending=new Set();
+ for(let offset=0;offset<ids.length;offset+=1000){
+  const r=await fetch(API+"/levels/check",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ids:ids.slice(offset,offset+1000)})});
+  const result=await r.json();if(!r.ok)throw Error(result.error||"Could not check the pending queue.");
+  for(const id of result.pending||[])pending.add(String(id));
+ }
+ return pending;
+}
+localButton.addEventListener("click",async()=>{
+ const files=[...(localFiles.files||[])];
+ if(!files.length){localStatus.textContent="Choose a GDColon *_levels.json export first.";return}
+ localButton.disabled=true;let imported=0,skipped=0,errors=[];
+ try{
+  for(const file of files){
+   if(file.size>LOCAL_JSON_MAX){errors.push(file.name+": file exceeds the 50 MB mobile-browser safety limit.");continue}
+   localStatus.textContent="Reading "+file.name+"…";
+   let rows;
+   try{rows=JSON.parse(await file.text())}catch{errors.push(file.name+": invalid JSON.");continue}
+   if(!Array.isArray(rows)){errors.push(file.name+": expected the GDColon Created Levels JSON array.");continue}
+   const chosen=new Map();
+   for(const row of rows){
+    if(!row||typeof row!=="object"){skipped++;continue}
+    const id=String(row.id??"").trim();
+    if(!/^[0-9]{1,12}$/.test(id)||id==="0"||!gdFlag(row.uploaded)||gdFlag(row.unlisted)||gdFlag(row.edited)||typeof row.levelData!=="string"||!row.levelData){skipped++;continue}
+    const revision=Number(row.revision||0),prior=chosen.get(id);
+    if(!prior||revision>=Number(prior.revision||0))chosen.set(id,row);
+   }
+   if(!chosen.size){skipped+=rows.length;localStatus.textContent="No uploaded, listed, unedited levels with full data were found in "+file.name+".";continue}
+   const ids=[...chosen.keys()],pending=await pendingQueueIds(ids);
+   const candidates=[...chosen.entries()].filter(([id])=>pending.has(id));
+   skipped+=chosen.size-candidates.length;
+   for(let i=0;i<candidates.length;i++){
+    const [id,row]=candidates[i];
+    localStatus.textContent="Processing "+file.name+": level "+id+" ("+(i+1)+"/"+candidates.length+")…";
+    try{
+     const levelData=await decodeLocalLevelData(row.levelData);
+     const metadata={
+      name:String(row.name||"").slice(0,500),
+      author:"",
+      description:"",
+      playerID:String(row.playerID||"").slice(0,32),
+      accountID:String(row.accountID||"").slice(0,32),
+      difficulty:String(row.difficulty||"").slice(0,40),
+      length:String(row.length||"").slice(0,20),
+      stars:Number.isFinite(Number(row.stars))?Number(row.stars):0,
+      gameVersion:String(row.gameVersion||"").slice(0,20),
+      uploadDate:""
+     };
+     const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,name:metadata.name,levelData,metadata,likes:Number(row.likes||0),importSource:LOCAL_IMPORT_SOURCE})});
+     const result=await sent.json();
+     if(!sent.ok){
+      if(sent.status===409){skipped++;continue}
+      throw Error(result.error||("Import failed with HTTP "+sent.status));
+     }
+     imported++;
+    }catch(err){errors.push(id+": "+(err.message||String(err)));}
+    await delay(800);
+   }
+  }
+  localStatus.textContent="Imported "+imported+" level(s); skipped "+skipped+" non-matching, private, edited, missing-data, or already-archived entries."+ (errors.length?" Errors: "+errors.slice(0,8).join(" | ")+(errors.length>8?" | and "+(errors.length-8)+" more.":""):" The hourly uploader will process imported data first.");
+  if(imported>0)localFiles.value="";
+ }catch(err){localStatus.textContent=err.message||String(err)}
+ finally{localButton.disabled=false}
 });
 </script></body></html>
