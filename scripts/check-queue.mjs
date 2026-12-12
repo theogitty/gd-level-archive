@@ -73,4 +73,22 @@ console.log("Uploaded IDs:", uploaded.map((row) =>
   String(row.level_id) + " " + String(row.title || "") + " " +
   String(row.archive_url || "")
 ).join(" | "));
+
+const uploadedWithData = await read("levels?" + new URLSearchParams({
+  select: "level_id",
+  status: "eq.uploaded",
+  level_data: "not.is.null",
+  limit: "1000",
+}));
+const uploadedWithoutData = await read("levels?" + new URLSearchParams({
+  select: "level_id",
+  status: "eq.uploaded",
+  level_data: "is.null",
+  limit: "1000",
+}));
+console.log("Uploaded rows retaining canonical playable data:", uploadedWithData.length);
+console.log("Uploaded rows without a canonical Supabase payload:", uploadedWithoutData.length);
+if (uploadedWithoutData.length) {
+  console.log("Uploaded IDs missing their Supabase source payload:", uploadedWithoutData.map((row) => String(row.level_id)).join(", "));
+}
 // Trigger a fresh post-import queue audit; this file is read-only.
