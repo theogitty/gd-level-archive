@@ -28,6 +28,31 @@ Deno.serve(async(req)=>{
   }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database health check failed."},503)}
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+ if(path.endsWith("/force-upload")){
+  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+  const token=Deno.env.get("GITHUB_DISPATCH_TOKEN");
+  if(!token)return reply({error:"Manual upload is not configured yet. Add the GitHub dispatch token to Supabase function secrets."},503);
+  const now=Date.now();
+  const {data:recent,error:recentErr}=await db.from("hourly_runs").select("started_at").like("outcome","manual:%").order("started_at",{ascending:false}).limit(1).maybeSingle();
+  if(recentErr)throw recentErr;
+  if(recent&&now-Number(recent.started_at)<10*60*1000)return reply({error:"A manual upload was requested recently. Please wait up to 10 minutes before trying again.",retryAfterSeconds:Math.ceil((10*60*1000-(now-Number(recent.started_at)))/1000)},429);
+  const slot=now;
+  const reservation=await db.from("hourly_runs").insert({hour_slot:slot,started_at:now,outcome:"manual:requested"}).select("hour_slot").single();
+  if(reservation.error)throw reservation.error;
+  const dispatch=await fetch("https://api.github.com/repos/theogitty/gd-level-archive/actions/workflows/hourly-uploader.yml/dispatches",{
+   method:"POST",
+   headers:{authorization:"Bearer "+token,accept:"application/vnd.github+json","x-github-api-version":"2022-11-28","content-type":"application/json"},
+   body:JSON.stringify({ref:"main",inputs:{force_slot:String(slot)}})
+  });
+  if(!dispatch.ok){
+   await db.from("hourly_runs").update({outcome:"manual:dispatch_failed"}).eq("hour_slot",slot);
+   const detail=(await dispatch.text()).slice(0,250);
+   console.error("GitHub workflow dispatch failed",dispatch.status,detail);
+   return reply({error:"GitHub did not accept the upload request (HTTP "+dispatch.status+"). Check the dispatch token permissions."},502);
+  }
+  return reply({accepted:true,message:"Manual upload check queued. It will still respect Internet Archive upload limits and the 15-level run limit.",requestedAt:new Date(now).toISOString()});
+ }
+ if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  try{
   const raw=await req.text();if(raw.length>8_000_000)return reply({error:"Request is too large."},413);
   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
