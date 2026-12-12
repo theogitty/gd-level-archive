@@ -31,26 +31,14 @@ async function read(path, options = {}) {
 }
 
 const rows = [];
-const seen = new Set();
-for (let offset = 0; offset < 10000; offset += 500) {
-  const params = new URLSearchParams({
-    select: "level_id,title,metadata_json",
-    status: "eq.pending",
-    limit: "500",
-  });
-  const page = await read("levels?" + params, {
-    headers: { "range-unit": "items", range: offset + "-" + (offset + 499) },
-  });
-  for (const row of page) {
-    const id = String(row.level_id);
-    if (seen.has(id)) throw new Error("Duplicate level ID across queue pages: " + id);
-    seen.add(id);
-    rows.push(row);
-  }
-  if (page.length < 500) break;
-}
-if (rows.length >= 10000) throw new Error("Queue reached configured pagination ceiling.");
-
+const params = new URLSearchParams({
+  select: "level_id,title,metadata_json",
+  status: "eq.pending",
+  limit: "1000",
+});
+const pending = await read("levels?" + params);
+rows.push(...pending);
+if (rows.length >= 1000) throw new Error("Queue reached audit pagination ceiling; add paging before continuing.");
 const readyParams = new URLSearchParams({
   select: "level_id,title,metadata_json",
   status: "eq.pending",
