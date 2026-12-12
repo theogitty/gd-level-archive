@@ -18,12 +18,13 @@ async function rest(path,opts={}){
     const error=new Error("Supabase REST "+r.status+": "+t.slice(0,300));
     const retryable=retryReads&&(r.status===429||r.status>=500||code==="57014");
     if(retryable&&attempt<2){lastError=error;await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));continue}
+    error.noRetry=true;
     throw error;
    }
    return t?JSON.parse(t):null;
   }catch(error){
    lastError=error;
-   if(!retryReads||attempt===2)throw error;
+   if(!retryReads||error?.noRetry||attempt===2)throw error;
    await new Promise(resolve=>setTimeout(resolve,1000*Math.pow(2,attempt)));
   }
  }
