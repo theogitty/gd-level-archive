@@ -7,6 +7,22 @@ if(!base||!key||!access||!secret)throw Error("Missing required repository secret
 const headers={apikey:key,...(key.startsWith("sb_secret_")?{}:{authorization:"Bearer "+key}),"content-type":"application/json"};
 async function rest(path,opts={}){const r=await fetch(base+"/rest/v1/"+path,{...opts,headers:{...headers,...opts.headers}});const t=await r.text();if(!r.ok)throw Error("Supabase REST "+r.status+": "+t.slice(0,300));return t?JSON.parse(t):null}
 async function patch(id,data){await rest("levels?level_id=eq."+encodeURIComponent(id)+"&status=neq.uploaded",{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify(data)})}
+async function uploadToArchive(identifier,filename,content,title,description){
+ const headers={authorization:"LOW "+access+":"+secret,"content-type":"application/octet-stream","x-amz-auto-make-bucket":"1","x-archive-auto-make-bucket":"1","x-archive-queue-derive":"0","x-archive-meta-mediatype":"data","x-archive-meta-title":"uri("+encodeURIComponent(title)+")","x-archive-meta-description":"uri("+encodeURIComponent(description)+")"};
+ let target="https://s3.us.archive.org/"+encodeURIComponent(identifier)+"/"+encodeURIComponent(filename),redirects=0,lastError=null;
+ for(let attempt=0;attempt<4;attempt++){
+  let response;
+  try{response=await fetch(target,{method:"PUT",headers,body:content,redirect:"manual",signal:AbortSignal.timeout(60000)})}
+  catch(e){lastError=new Error("Internet Archive upload request failed: "+String(e).slice(0,220));if(attempt<3){await new Promise(r=>setTimeout(r,750*Math.pow(2,attempt)));continue}throw lastError}
+  if([301,302,307,308].includes(response.status)&&response.headers.get("location")){if(++redirects>4)throw Error("Internet Archive redirected the upload too many times.");target=new URL(response.headers.get("location"),target).toString();attempt--;continue}
+  const body=(await response.text()).trim(),isError=body.includes("<Error")||body.includes("<Code>");
+  if(response.ok&&!isError)return;
+  lastError=new Error("Internet Archive upload failed with HTTP "+response.status+": "+body.slice(0,350));
+  if(!([408,425,429].includes(response.status)||response.status>=500)||attempt===3)throw lastError;
+  await new Promise(r=>setTimeout(r,750*Math.pow(2,attempt)));
+ }
+ throw lastError||Error("Internet Archive upload failed after retries.");
+}
 async function findExistingArchiveFile(identifier,levelId){
  const r=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
  if(r.status===404)return null;
@@ -67,8 +83,7 @@ try{
    const plist='<?xml version="1.0" encoding="UTF-8"?>'+'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'+'<plist version="1.0" gjver="2.0"><dict>'+entries.map(([k,v,t])=>'<key>'+k+'</key>'+(t===1?'<integer>'+Math.trunc(Number(v)||0)+'</integer>':t===2?(v?'<true/>':'<false/>'):'<string>'+xmlEscape(v)+'</string>')).join("")+'</dict></plist>';
    const gz=new CompressionStream("gzip"),writer=gz.writable.getWriter();await writer.write(new TextEncoder().encode(plist));await writer.close();const bytes=new Uint8Array(await new Response(gz.readable).arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));const file=btoa(binary).replace(/\+/g,"-").replace(/\//g,"_");
    const safe=title.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9._ -]/g,"").trim().replace(/\s+/g,"-").slice(0,100)||"Geometry-Dash-Level",filename=safe+"-"+id+".gdlvl";
-   const up=await fetch("https://s3.us.archive.org/"+encodeURIComponent(identifier)+"/"+encodeURIComponent(filename),{method:"PUT",headers:{"authorization":"LOW "+access+":"+secret,"content-type":"application/octet-stream","x-amz-auto-make-bucket":"1","x-archive-auto-make-bucket":"1","x-archive-queue-derive":"0","x-archive-meta-mediatype":"data","x-archive-meta-title":"uri("+encodeURIComponent(title)+")","x-archive-meta-description":"uri("+encodeURIComponent([creator,id,difficultyLabel,date].join(" - "))+")"},body:file});
-   const upText=await up.text();if(!up.ok||/<Error(?:\s|>)/i.test(upText))throw Error("Internet Archive upload HTTP "+up.status+": "+upText.slice(0,180));
+   await uploadToArchive(identifier,filename,file,title,[creator,id,difficultyLabel,date].join(" - "));
    await patch(id,{status:"uploaded",title,archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null,level_data:null});uploaded++;
   }catch(e){failed++;await patch(id,{last_error:String(e?.message||e).slice(0,900),last_checked_at:Date.now()});console.error("Level "+id+":",e?.message||e)}
  }
