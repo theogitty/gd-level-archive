@@ -232,6 +232,68 @@ function base64UrlBytes(value){
  for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
  return bytes;
 }
+async function decompressTextBytes(bytes,format){
+ if(typeof DecompressionStream==="undefined")throw Error("This browser cannot decompress .gdlvl files. Update Chrome or Safari and try again.");
+ const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+ return await new Response(stream).text();
+}
+function plistValue(pairs,key){const node=pairs[key];if(!node)return "";if(node.tagName==="true")return true;if(node.tagName==="false")return false;return node.textContent||"";}
+function decodeBase64Text(value){
+ if(!value)return "";
+ try{const binary=atob(String(value).trim());const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return new TextDecoder("utf-8").decode(bytes)}catch{return String(value)}
+}
+async function decodeGdHistoryLevelString(encoded){
+ const value=String(encoded||"").trim();
+ if(value.startsWith("kS"))return value;
+ if(value.startsWith("H4"))return await decompressTextBytes(base64UrlBytes(value),"gzip");
+ if(value.startsWith("eJ"))return await decompressTextBytes(base64UrlBytes(value),"deflate");
+ throw Error("The GDHistory file uses an unrecognised level-string encoding.");
+}
+function gdHistoryGameVersion(value){
+ const n=String(value||"").replaceAll(".","");
+ if(n.length===2)return n[0]+"."+n[1];
+ if(n.length>2)return n[0]+"."+n.slice(1);
+ return n||"";
+}
+async function parseGdHistoryGdlvl(file){
+ if(file.size>7_500_000)throw Error("File exceeds the 7.5 MB import limit.");
+ const encoded=(await file.text()).trim();
+ if(!encoded||encoded.length>10_000_000)throw Error("This .gdlvl file is empty or too large.");
+ const xml=await decompressTextBytes(base64UrlBytes(encoded),"gzip");
+ const doc=new DOMParser().parseFromString(xml,"application/xml");
+ if(doc.getElementsByTagName("parsererror").length)throw Error("This file does not contain valid GDHistory plist XML.");
+ const root=doc.querySelector("plist > dict");if(!root)throw Error("The .gdlvl plist root was not found.");
+ const pairs=plistPairs(root),get=key=>plistValue(pairs,key),id=String(get("k1")).trim(),name=String(get("k2")||"");
+ if(!/^[0-9]{1,12}$/.test(id))throw Error("The .gdlvl file does not contain a valid numeric level ID.");
+ const levelData=await decodeGdHistoryLevelString(get("k4"));
+ if(levelData.length<20||levelData.length>LOCAL_LEVEL_MAX||!levelData.includes(";")||!levelData.includes(","))throw Error("The .gdlvl file does not contain a valid full level string, or it exceeds the 7 MB limit.");
+ const num=key=>Number(get(key)||0),flag=key=>get(key)===true||String(get(key))==="1"||String(get(key)).toLowerCase()==="true";
+ const demon=flag("k25"),auto=flag("k33"),demonType=num("k76"),demonNames={1:"Easy Demon",2:"Medium Demon",3:"Hard Demon",4:"Insane Demon",5:"Extreme Demon"};
+ const difficulty=demon?(demonNames[demonType]||"Demon"):auto?"Auto":({10:"Easy",20:"Normal",30:"Hard",40:"Harder",50:"Insane"}[num("k9")]||"Unrated");
+ const length=({0:"Tiny",1:"Short",2:"Medium",3:"Long",4:"XL"})[num("k23")]||"Tiny";
+ const metadata={name,author:String(get("k5")||""),description:decodeBase64Text(String(get("k3")||"")),playerID:String(get("k6")||""),accountID:String(get("k60")||""),difficulty,length,stars:num("k26"),gameVersion:gdHistoryGameVersion(get("k17")),downloads:num("k11"),version:num("k16")||1,officialSong:num("k8"),customSong:String(get("k45")||"0"),twoPlayer:flag("k43"),auto,verifiedCoins:flag("k65"),starsRequested:num("k66"),epicValue:num("k75"),demonType,objects:num("k48"),timestamp:num("k95"),coins:num("k64"),editorTime:num("k80"),totalEditorTime:num("k81"),songIDs:String(get("k104")||""),sfxIDs:String(get("k105")||""),uploadDate:""};
+ return {id,name,levelData,metadata,likes:num("k22")};
+}
+const gdhistoryFiles=document.getElementById("gdhistoryFiles"),gdhistoryButton=document.getElementById("importGdHistory"),gdhistoryStatus=document.getElementById("gdhistoryStatus");
+gdhistoryButton.addEventListener("click",async()=>{
+ const files=[...(gdhistoryFiles.files||[])];if(!files.length){gdhistoryStatus.textContent="Choose one or more .gdlvl files first.";return}
+ gdhistoryButton.disabled=true;let done=0,errors=[];
+ try{
+  for(let i=0;i<files.length;i++){
+   const file=files[i];gdhistoryStatus.textContent="Reading "+file.name+" ("+(i+1)+"/"+files.length+")…";
+   try{
+    if(!file.name.toLowerCase().endsWith(".gdlvl"))throw Error("Only .gdlvl files are supported in this importer.");
+    const parsed=await parseGdHistoryGdlvl(file);
+    const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:parsed.id,name:parsed.name,levelData:parsed.levelData,metadata:parsed.metadata,likes:parsed.likes,importSource:"GDHistory .gdlvl"})});
+    const result=await sent.json();if(!sent.ok)throw Error(result.error||("Import failed with HTTP "+sent.status));
+    done++;
+   }catch(err){errors.push(file.name+": "+(err.message||String(err)))}
+   if(i<files.length-1)await delay(700);
+  }
+  gdhistoryStatus.textContent="Imported "+done+" of "+files.length+" GDHistory file(s)."+(errors.length?" Errors: "+errors.join(" | "):" The hourly uploader will process imported levels first.");
+  if(done===files.length)gdhistoryFiles.value="";
+ }finally{gdhistoryButton.disabled=false}
+});
 async function decodeLocalLevelData(stored){
  let raw=String(stored||"").trim();
  if(raw.startsWith("H4sIA")){
