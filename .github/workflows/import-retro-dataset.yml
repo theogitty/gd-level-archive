@@ -24,6 +24,6 @@ jobs:
         run: node --check scripts/import-retro-dataset-levels.mjs
       - name: Import verified retro level strings into pending queue
         env:
-          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: node scripts/import-retro-dataset-levels.mjs
