@@ -66,7 +66,7 @@ console.log("Checking", ids.length, "IDs against yusp48/geometry-dash-levels (de
 const found = new Map();
 let partialAny = false;
 let totalMatches = 0;
-const batchSize = 20;
+const batchSize = 100;
 for (let offset = 0; offset < ids.length; offset += batchSize) {
   const batch = ids.slice(offset, offset + batchSize);
   const data = await queryHuggingFace(batch);
@@ -77,7 +77,7 @@ for (let offset = 0; offset < ids.length; offset += batchSize) {
     if (!row) continue;
     const id = String(row.level_id ?? "");
     const levelString = typeof row.level_string === "string" ? row.level_string : "";
-    if (!ids.includes(id) || !levelString || item.truncated_cells?.includes("level_string")) continue;
+    if (!ids.includes(id) || !levelString || (Array.isArray(item.truncated_cells) && item.truncated_cells.length > 0)) continue;
     found.set(id, {
       id,
       name: String(row.level_name || ""),
