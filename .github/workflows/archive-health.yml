@@ -45,4 +45,22 @@ jobs:
               console.log("Archive API healthy; pending=" + x.pending + ", uploaded=" + x.uploaded);
             });
           '
+      - name: Verify unauthenticated playable-data imports are rejected
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          import_status="$(curl --silent --show-error --output /tmp/gdla-import-denied.json --write-out '%{http_code}' \
+            -X POST \
+            -H "apikey: $SUPABASE_SECRET_KEY" \
+            -H "content-type: application/json" \
+            --data '{}' \
+            "${SUPABASE_URL%/}/functions/v1/archive-api/levels/gdex-import")"
+          if [ "$import_status" != "401" ]; then
+            echo "Expected unauthenticated import to return HTTP 401; received HTTP $import_status."
+            cat /tmp/gdla-import-denied.json
+            exit 1
+          fi
+          echo "Unauthenticated playable-data import correctly rejected with HTTP 401."
 # Trigger a fresh post-import Supabase health check.
