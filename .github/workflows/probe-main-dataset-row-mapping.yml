@@ -1,0 +1,26 @@
+name: Probe dataset row-index mapping
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/probe-main-dataset-row-mapping.mjs"
+      - ".github/workflows/probe-main-dataset-row-mapping.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check script syntax
+        run: node --check scripts/probe-main-dataset-row-mapping.mjs
+      - name: Verify metadata row offsets against public full-data slices
+        env:
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/probe-main-dataset-row-mapping.mjs
