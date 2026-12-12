@@ -19,6 +19,10 @@ jobs:
           node-version: 22
       - name: Check uploader JavaScript syntax
         run: node --check scripts/hourly-uploader.mjs
+      - name: Check and test archived payload restoration
+        run: |
+          node --check scripts/restore-archived-level-data.mjs
+          node scripts/restore-archived-level-data.mjs --self-test
       - name: Test synthetic .gdlvl serialization
         run: node scripts/test-gdlvl-format.mjs
       - name: Check frontend JavaScript syntax
