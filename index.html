@@ -7,10 +7,10 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <h1>GD Level Archive</h1><p>Paste Geometry Dash level IDs or GDBrowser level links, one per line.</p>
 <form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262"></textarea><div style="text-align:right"><button id="submit">Add levels</button></div><p id="status" role="status" aria-live="polite"></p></form>
 <section aria-labelledby="gdex-heading">
-<h2 id="gdex-heading">Import GDEX level backups</h2>
+<h2 id="gdex-heading">Import GMD level backups</h2>
 <p>Select one or more full <code>.gmd</code> level files exported by GDEX or GDShare. For GDShare, open <strong>My Levels</strong> in Geometry Dash, select your levels, and use its export button to save them as individual <code>.gmd</code> files. The archive accepts both formats and saves complete level data so the hourly uploader can work without contacting Boomlings. GDShare 1.6.0 targets Geometry Dash 2.2081 on Android and iOS; do not assume it works on 2.2091. GDEX metadata-only JSON exports are not sufficient.</p>
 <input id="gdexFiles" type="file" accept=".gmd,application/xml,text/xml" multiple>
-<div style="text-align:right"><button id="importGdex" type="button">Import GDEX .gmd files</button></div>
+<div style="text-align:right"><button id="importGdex" type="button">Import .gmd files</button></div>
 <p id="gdexStatus" role="status" aria-live="polite"></p>
 </section>
 <section aria-labelledby="local-save-heading">
