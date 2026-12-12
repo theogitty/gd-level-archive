@@ -27,7 +27,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div style="text-align:right"><button id="importLocalLevels" type="button">Import matching local levels</button></div>
 <p id="localLevelStatus" role="status" aria-live="polite"></p>
 </section>
-<p class="note">You can submit individual level IDs, GDBrowser level links, or creator profile links. Known IDs are skipped. The hourly archive job processes up to 15 pending levels and prioritizes full imported level data. In-game curated-list imports are not currently supported. Boomlings may reject automatic downloads with HTTP 403; blocked requests are not marked as archived.</p>
+<p class="note">You can submit individual level IDs, GDBrowser level links, or creator profile links. Known IDs are skipped. The hourly uploader processes up to 15 levels that already contain full imported level data. Automatic Boomlings retrieval is paused because its API has returned HTTP 403; levels without full data stay pending and are not marked archived. In-game curated-list imports are not currently supported.</p>
 </main><script>
 const API="https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const healthLabel=document.getElementById("archiveHealth");
