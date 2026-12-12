@@ -62,8 +62,7 @@ async function findExistingArchiveFile(identifier,levelId){
  // identifier does not exist yet. That means there cannot be a duplicate file.
  if(m&&typeof m==="object"&&(Array.isArray(m)?m.length===0:Object.keys(m).length===0))return null;
  if(!Array.isArray(m.files)){
-  // A real item stub is safe to treat as an empty file list only when it
-  // positively identifies this identifier.
+  // Any non-empty response without a files array is unverifiable. Fail closed.
   const keys=m&&typeof m==="object"?Object.keys(m).slice(0,12).join(", "):typeof m;
   throw Error("Internet Archive metadata response was not a verifiable file listing (HTTP "+r.status+", keys: "+keys+"). Refusing to upload until checked.");
  }
