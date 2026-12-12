@@ -15,19 +15,23 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 
 Website: https://theogitty.github.io/gd-level-archive/
 
-## Optional first attempt: GDHistory browser downloads
+## Bulk GDHistory backup catalogue
 
-There are 15 remaining public-record candidates listed in the [GDHistory candidate list](migration/gdhistory-browser-downloads.md). At discovery time, GDHistory reported playable data for those records. Automated downloads were blocked with HTTP 403, so try each link in a normal browser only.
+A read-only check of the original 561 queued IDs found **502 public GDHistory records with playable level data**. A second check identified a downloadable historical record for all 502, with no lookup errors. One of those, The Seven Seas (ID `77240636`), is already archived, so it is marked as such in the catalogue. The three files you have already imported may also appear there.
 
-1. Open [the candidate download list](migration/gdhistory-browser-downloads.md).
-2. Tap **Download .gdlvl** beside one level.
-3. If your browser downloads a file ending in `.gdlvl`, keep it in your Downloads folder.
-4. Open the archive website.
-5. Scroll to **Import GDHistory .gdlvl backups**.
-6. Tap the file chooser, select the downloaded file, and tap **Import .gdlvl files**.
-7. Wait for the result message. The website will tell you whether it imported the file.
+1. Open the [archive website](https://theogitty.github.io/gd-level-archive/).
+2. Scroll to **Find public GDHistory backups for queued levels**.
+3. Search by level name, level ID, or creator, or filter by creator.
+4. Choose **Save .gdlvl** beside a level.
+5. If your browser displays raw text instead of downloading, right-click or long-press the link and choose **Save link as…**. Save the actual link target and keep the `.gdlvl` extension; do not save the displayed page as HTML.
+6. Repeat for a batch of levels, then scroll to **Import GDHistory .gdlvl backups**.
+7. Select the downloaded files together and tap **Import .gdlvl files**.
 
-If GDHistory shows a 403 page or refuses the download, stop there. Do not install anything or try to work around the block. You can skip that link.
+An import confirmation means the playable data has entered the queue, not that it has been uploaded to Internet Archive. The hourly uploader processes up to 15 levels per run, so a large batch will be archived over multiple runs. Do not download or import The Seven Seas again; it is already archived.
+
+The generated download index is also available as [JSON](migration/gdhistory-downloads.json). It contains exact GDHistory record IDs and direct public download links.
+
+If a GDHistory link itself returns HTTP 403 or otherwise refuses access, stop and skip that level. Do not try to work around the block.
 
 ## Public GMD backups (no Geometry Dash install needed)
 
