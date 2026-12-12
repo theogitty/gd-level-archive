@@ -59,4 +59,17 @@ console.log("Read-only queue audit passed: " + rows.length + " pending rows; " +
   " still need a permitted online source or local import.");
 console.log("Imported data sources:", JSON.stringify(importedSources));
 console.log("Ready level IDs:", ready.map((row) => String(row.level_id) + " " + String(row.title || "")).join(" | "));
+
+const uploadedParams = new URLSearchParams({
+  select: "level_id,title,archived_at,archive_identifier,archive_url",
+  status: "eq.uploaded",
+  order: "archived_at.desc.nullslast,level_id.asc",
+  limit: "1000",
+});
+const uploaded = await read("levels?" + uploadedParams);
+console.log("Uploaded/archive-confirmed rows:", uploaded.length);
+console.log("Uploaded IDs:", uploaded.map((row) =>
+  String(row.level_id) + " " + String(row.title || "") + " " +
+  String(row.archive_url || "")
+).join(" | "));
 // Trigger a fresh post-import queue audit; this file is read-only.
