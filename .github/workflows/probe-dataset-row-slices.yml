@@ -1,0 +1,21 @@
+name: Probe dataset row offsets
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/probe-dataset-row-slices.mjs"
+      - ".github/workflows/probe-dataset-row-slices.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Probe full-data row offsets beyond first preview
+        run: node scripts/probe-dataset-row-slices.mjs
