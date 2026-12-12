@@ -22,9 +22,9 @@ jobs:
           node-version: 22
       - name: Validate request script
         run: node --check scripts/gdhistory-request-missing-levels.mjs
-      - name: Request one test ID from GDHistory's public queue
+      - name: Request the remaining unmatched IDs from GDHistory's public queue
         env:
-          MAX_GDHISTORY_QUEUE_REQUESTS: "1"
+          MAX_GDHISTORY_QUEUE_REQUESTS: "59"
           GDHISTORY_QUEUE_DELAY_MS: "2500"
         run: node scripts/gdhistory-request-missing-levels.mjs
       - name: Commit request report
