@@ -4,9 +4,9 @@ const ids=snapshot.rows.map(r=>String(r.level_id));
 const hits=[];
 for(let offset=0;offset<ids.length;offset+=75){
  const batch=ids.slice(offset,offset+75);
- const params=new URLSearchParams({limit:"1000",filter:"online_id IN ["+batch.join(", ")+"] AND cache_level_string_available = true AND is_public = true",sort:"online_id:asc"});
+ const params=new URLSearchParams({limit:"1000",filter:"online_id IN ["+batch.join(", ")+"] AND cache_search_available = true",sort:"online_id:asc"});
  const response=await fetch("https://history.geometrydash.eu/api/v1/search/level/advanced/?"+params.toString(),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
- if(!response.ok)throw Error("GDHistory search HTTP "+response.status);
+ if(!response.ok){const detail=await response.text();throw Error("GDHistory search HTTP "+response.status+": "+detail.slice(0,300))}
  const payload=await response.json();if(!Array.isArray(payload.hits))throw Error("GDHistory search had no hits array.");
  hits.push(...payload.hits);
  if(offset+75<ids.length)await new Promise(r=>setTimeout(r,1000));
