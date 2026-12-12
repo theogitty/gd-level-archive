@@ -21,7 +21,7 @@ async function scanMetadata(url){
  const r=await fetch(url,{signal:AbortSignal.timeout(300000)});
  if(!r.ok||!r.body)throw new Error("Metadata HTTP "+r.status);
  const rl=createInterface({input:Readable.fromWeb(r.body),crlfDelay:Infinity});
- const positions=new Map();let idx=0;
+ const positions=new Map();const matches=new Map();let idx=0;
  for await(const line of rl){
   if(!line.trim())continue;
   let row;try{row=JSON.parse(line)}catch{idx++;continue}
