@@ -20,6 +20,8 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - [x] Add a read-only API/database health endpoint and scheduled health workflow.
 - [x] Make uploader queue selection page through the full 10,000-row queue and retry oldest-checked entries first.
 - [x] Add a read-only scheduled audit of Supabase REST access and pending queue contents.
+- [x] Add a browser-side importer for public GDHistory `.gdlvl` downloads.
+- [x] Correct imported `.gdlvl` metadata mapping for level length, downloads, game version, and version number.
 - [x] Latest read-only queue audit: 561 pending rows, 0 imported full level strings, 0 confirmed archived by the replacement.
 - [ ] Re-export/reconcile D1 changes immediately before cutover.
 
@@ -31,7 +33,7 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - GitHub Actions runs the uploader hourly; it pages through up to 10,000 pending rows, prioritizes imported GDEX, GDShare, or GDColon level data, and orders retries by oldest check time to avoid starving later queue entries. A separate scheduled health workflow checks the public API and database every six hours.
 - Internet Archive remains the archive destination.
 
-The intake page supports numeric level IDs, GDBrowser level links, GDBrowser creator profiles (`/u/`, `/user/`, and `/profile/` links), full GDEX `.gmd` imports, GDShare `.gmd` imports, and GDColon local created-level JSON imports. Creator profiles are paged through GDBrowser's public search API, deduplicated against the archive, and submitted in batches. In-game curated-list imports remain unsupported because the original Worker could not reliably retrieve those lists from the upstream endpoint.
+The intake page supports numeric level IDs, GDBrowser level links, GDBrowser creator profiles (`/u/`, `/user/`, and `/profile/` links), full GDEX `.gmd` imports, GDShare `.gmd` imports, public GDHistory `.gdlvl` imports, and GDColon local created-level JSON imports. Creator profiles are paged through GDBrowser's public search API, deduplicated against the archive, and submitted in batches; this retrieves metadata only, not playable level strings. In-game curated-list imports remain unsupported because the original Worker could not reliably retrieve those lists from the upstream endpoint.
 
 ## GDColon local save import
 
@@ -79,6 +81,17 @@ This was a read-only search-index audit. It did not download level files, call t
 **Why the 502 candidates have not been imported:** the search index returns visibility and cache-availability fields, but not the GDHistory record ID required by its `.gdlvl` download route. The alternative per-level record methods can save a missing best-record pointer, and record serialization calls `upgrade_data()`, which may update GDHistory's own cache. Those endpoints were deliberately not used in bulk. Therefore, the 502 are promising candidates, not verified or imported files.
 
 The read-only audit implementation is `scripts/gdhistory-index-audit.mjs`, with workflow `.github/workflows/gdhistory-index-audit.yml`. It can be manually re-run from GitHub Actions.
+
+## GDHistory public download probe (2026-12-12)
+
+A rate-limited probe checked the 85 queue IDs whose GDHistory search-index entries were public, reported cached level data, and had multiple versions. It used the public `/api/v1/level/{id}/record/` route at no more than one request per second, then attempted the documented public `.gdlvl` download route only when the returned record was public and contained level data.
+
+- 85 candidate records checked.
+- 16 best records reported public and had a level string.
+- All 16 automated file downloads returned HTTP 403 with an HTML response from the automated environment.
+- No GDHistory level data was imported into Supabase, and no Internet Archive upload was attempted.
+
+A browser-download candidate list is saved in [migration/gdhistory-browser-downloads.md](migration/gdhistory-browser-downloads.md). The archive frontend now accepts these `.gdlvl` files if a normal browser can download them. Browser access has not been verified; do not bypass any 403 response.
 
 ## Additional public dataset metadata cross-check (2026-12-12)
 
