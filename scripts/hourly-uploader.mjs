@@ -10,7 +10,11 @@ const now=Date.now(),slot=Math.floor(now/3600000);
 const lock=await rest("hourly_runs?on_conflict=hour_slot",{method:"POST",headers:{"prefer":"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({hour_slot:slot,started_at:now,outcome:"running"})});
 if(!lock?.length){console.log("This hourly slot has already been processed.");process.exit(0)}
 try{
- const pending=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at,level_data&status=eq.pending&order=likes.desc.nullslast,submitted_at.asc&limit=1000");
+ const pending=[];
+ for(let offset=0;offset<10000;offset+=1000){
+  const page=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at,level_data&status=eq.pending&order=last_checked_at.asc.nullsfirst,likes.desc.nullslast,submitted_at.asc,level_id.asc&limit=1000",{headers:{"range-unit":"items","range":offset+"-"+(offset+999)}});
+  pending.push(...page);if(page.length<1000)break;
+ }
  const count=pending.length, cooldown=Math.max(6,Math.ceil(count/15)+2),cutoff=Date.now()-cooldown*3600000;
  const selected=pending.filter(x=>!x.last_checked_at||Number(x.last_checked_at)<=cutoff).sort((a,b)=>Number(Boolean(b.level_data))-Number(Boolean(a.level_data))).slice(0,15);
  if(!selected.length){await finish("empty");process.exit(0)}
