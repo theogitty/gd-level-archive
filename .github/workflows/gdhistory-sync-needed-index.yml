@@ -48,8 +48,18 @@ jobs:
             echo "Recovery catalogue has not changed."
           else
             git commit -m "Refresh live GDHistory recovery catalogue"
-            git push
-            echo "changed=true" >> "$GITHUB_OUTPUT"
+            for attempt in 1 2 3; do
+              git pull --rebase origin main
+              if git push; then
+                echo "changed=true" >> "$GITHUB_OUTPUT"
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                echo "Could not push catalogue update after three attempts."
+                exit 1
+              fi
+              sleep "$attempt"
+            done
           fi
       - uses: actions/configure-pages@v5
         if: steps.commit.outputs.changed == 'true'
