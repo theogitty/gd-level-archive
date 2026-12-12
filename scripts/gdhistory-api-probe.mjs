@@ -15,26 +15,33 @@ const sourceRows = rows.map((row) => {
 const ids = [...new Set(sourceRows.map((row) => row.id))]
   .filter((id) => /^[0-9]+$/.test(id));
 
-const filter = `online_id IN [${ids.join(", ")}]`;
-const url = new URL("https://history.geometrydash.eu/api/v1/search/level/advanced/");
-url.searchParams.set("limit", "1000");
-url.searchParams.set("filter", filter);
-
-const response = await fetch(url, {
-  headers: {
-    accept: "application/json",
-    "user-agent": "GD-Level-Archive-read-only-index-audit/1.0",
-  },
-  signal: AbortSignal.timeout(60000),
-});
-const body = await response.text();
-console.log("HTTP status:", response.status);
-if (!response.ok) {
-  console.error("API response:", body.slice(0, 2000));
-  process.exit(1);
+const hits = [];
+for (let index = 0; index < ids.length; index += 100) {
+  const batch = ids.slice(index, index + 100);
+  const filter = `online_id IN [${batch.join(", ")}]`;
+  const url = new URL("https://history.geometrydash.eu/api/v1/search/level/advanced/");
+  url.searchParams.set("limit", String(batch.length));
+  url.searchParams.set("filter", filter);
+  const response = await fetch(url, {
+    headers: {
+      accept: "application/json",
+      "user-agent": "GD-Level-Archive-read-only-index-audit/1.0",
+    },
+    signal: AbortSignal.timeout(60000),
+  });
+  const body = await response.text();
+  console.log(`Batch ${Math.floor(index / 100) + 1}: HTTP ${response.status}, ${batch.length} IDs`);
+  if (!response.ok) {
+    console.error("API response:", body.slice(0, 2000));
+    process.exit(1);
+  }
+  const parsed = JSON.parse(body);
+  if (!Array.isArray(parsed.hits)) {
+    console.error("Unexpected search response:", body.slice(0, 2000));
+    process.exit(1);
+  }
+  hits.push(...parsed.hits);
 }
-const result = JSON.parse(body);
-const hits = Array.isArray(result.hits) ? result.hits : [];
 const hitMap = new Map(hits.map((hit) => [String(hit.online_id), hit]));
 const groups = {};
 const available = [];
@@ -70,6 +77,10 @@ console.log("Unique queued IDs:", ids.length);
 console.log("GDHistory matching IDs:", hits.length);
 console.log("By creator:", JSON.stringify(groups, null, 2));
 console.log("Playable public candidates:", available.filter(x => x.public).length);
-console.log("Playable candidate rows:", JSON.stringify(available.filter(x => x.public), null, 2));
-console.log("Unplayable matched IDs:", unavailable.map(x => x.id).join(","));
-console.log("Not found IDs:", notFound.join(","));
+console.log("Playable IDs by creator:", JSON.stringify(Object.fromEntries(
+  Object.entries(groups).map(([author, counts]) => [author, counts.withData])
+), null, 2));
+console.log("Playable public IDs:", available.filter(x => x.public).map(x => x.id).join(","));
+console.log("Unavailable matched count:", unavailable.length);
+console.log("Not found count:", notFound.length);
+console.log("Not found sample:", notFound.slice(0, 30).join(","));
