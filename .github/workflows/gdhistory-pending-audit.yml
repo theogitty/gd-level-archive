@@ -1,0 +1,26 @@
+name: GDHistory pending queue coverage audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/gdhistory-pending-audit.mjs"
+      - ".github/workflows/gdhistory-pending-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check audit script syntax
+        run: node --check scripts/gdhistory-pending-audit.mjs
+      - name: Search GDHistory index for remaining pending IDs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/gdhistory-pending-audit.mjs
