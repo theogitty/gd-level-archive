@@ -29,7 +29,7 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - GitHub Actions runs the uploader hourly; it pages through up to 10,000 pending rows, prioritizes imported GDEX, GDShare, or GDColon level data, and orders retries by oldest check time to avoid starving later queue entries. A separate scheduled health workflow checks the public API and database every six hours.
 - Internet Archive remains the archive destination.
 
-The intake page supports numeric level IDs, GDBrowser level links, full GDEX `.gmd` imports, GDShare `.gmd` imports, and GDColon local created-level JSON imports. Creator-profile and in-game list imports are not yet included.
+The intake page supports numeric level IDs, GDBrowser level links, GDBrowser creator profiles (`/u/`, `/user/`, and `/profile/` links), full GDEX `.gmd` imports, GDShare `.gmd` imports, and GDColon local created-level JSON imports. Creator profiles are paged through GDBrowser's public search API, deduplicated against the archive, and submitted in batches. In-game curated-list imports remain unsupported because the original Worker could not reliably retrieve those lists from the upstream endpoint.
 
 ## GDColon local save import
 
