@@ -166,7 +166,7 @@ form.addEventListener("submit",async e=>{
 const gdexFiles=document.getElementById("gdexFiles"),gdexButton=document.getElementById("importGdex"),gdexStatus=document.getElementById("gdexStatus");
 function plistPairs(dict){
  const out={};if(!dict)return out;const nodes=[...dict.children];
- for(let i=0;i<nodes.length-1;i++){if(nodes[i].tagName==="key"){out[nodes[i].textContent||""]=nodes[i+1];i++;}}
+ for(let i=0;i<nodes.length-1;i++){if(nodes[i].tagName==="key"||nodes[i].tagName==="k"){out[nodes[i].textContent||""]=nodes[i+1];i++;}}
  return out;
 }
 function parseGdexGmd(xml){
