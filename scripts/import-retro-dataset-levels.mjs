@@ -1,7 +1,7 @@
 // Import five already-queued, publicly indexed retro levels from the
 // kuzheren/geometry-dash-retro-levels dataset into Supabase.
 // This only fills level_data on matching pending rows. It never uploads to IA.
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, unzipSync, inflateSync, inflateRawSync } from "node:zlib";
 
 const base = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -82,12 +82,26 @@ for (const id of requestedIds) {
     continue;
   }
 
-  let rawLevel;
-  try {
-    // Dataset level_string encoding is URL-safe base64(gzip(UTF-8 level string)).
-    rawLevel = gunzipSync(Buffer.from(source.level_string, "base64")).toString("utf8");
-  } catch (error) {
-    console.log("SKIP " + id + ": level-string decompression failed: " + String(error).slice(0, 180));
+  let rawLevel = "";
+  const encoded = String(source.level_string).trim();
+  const packed = Buffer.from(encoded, "base64url");
+  const decompressors = [gunzipSync, unzipSync, inflateSync, inflateRawSync];
+  let decodeError;
+  for (const decompress of decompressors) {
+    try {
+      rawLevel = decompress(packed).toString("utf8");
+      if (rawLevel.length > 20 && rawLevel.includes(";") && rawLevel.includes(",")) break;
+      rawLevel = "";
+    } catch (error) {
+      decodeError = error;
+    }
+  }
+  // Accept an already-plain level string only when it passes the same structural checks.
+  if (!rawLevel && encoded.length > 20 && encoded.includes(";") && encoded.includes(",")) rawLevel = encoded;
+  if (!rawLevel) {
+    console.log("SKIP " + id + ": level-string decoding failed; prefix=" +
+      encoded.slice(0, 24) + " bytes=" + packed.subarray(0, 8).toString("hex") +
+      " error=" + String(decodeError || "unsupported encoding").slice(0, 180));
     skipped++;
     continue;
   }
