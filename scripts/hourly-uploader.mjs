@@ -28,9 +28,12 @@ async function findExistingArchiveFile(identifier,levelId){
  if(r.status===404)return null;
  if(!r.ok)throw Error("Internet Archive duplicate check returned HTTP "+r.status+"; refusing to upload until checked.");
  const m=await r.json();
+ // Internet Archive's Metadata API returns an empty object/array when an
+ // identifier does not exist yet. That means there cannot be a duplicate file.
+ if(m&&typeof m==="object"&&(Array.isArray(m)?m.length===0:Object.keys(m).length===0))return null;
  if(!Array.isArray(m.files)){
-  // IA can return a valid item stub before its first file has been uploaded.
-  // Treat it as empty only when the response positively identifies this item.
+  // A real item stub is safe to treat as an empty file list only when it
+  // positively identifies this identifier.
   if(m&&m.metadata&&String(m.metadata.identifier||"")===identifier&&!m.error)return null;
   const keys=m&&typeof m==="object"?Object.keys(m).slice(0,12).join(", "):typeof m;
   throw Error("Internet Archive metadata response was not a verifiable file listing (HTTP "+r.status+", keys: "+keys+"). Refusing to upload until checked.");
