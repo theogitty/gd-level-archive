@@ -13,4 +13,8 @@ const gdlvl = toUrlBase64(gzipSync(Buffer.from(xml, "utf8")));
 const restored = gunzipSync(fromUrlBase64(gdlvl)).toString("utf8");
 assert.equal(restored, xml);
 assert.ok(restored.includes("<key>k4</key><string>" + encodedLevel + "</string>"));
+const extractedLevel = restored.split("<key>k4</key><string>")[1].split("</string>")[0];
+assert.equal(inflateSync(fromUrlBase64(extractedLevel)).toString("utf8"), raw);
+const extractedDescription = restored.split("<key>k3</key><string>")[1].split("</string>")[0];
+assert.equal(Buffer.from(extractedDescription, "base64").toString("utf8"), description);
 console.log("Synthetic .gdlvl format test passed.");
