@@ -39,7 +39,7 @@ Deno.serve(async(req)=>{
     stars:Number.isFinite(Number(inputMeta.stars))?Number(inputMeta.stars):0,
     gameVersion:String(inputMeta.gameVersion||"").slice(0,20),
     uploadDate:String(inputMeta.uploadDate||"").slice(0,100),
-    importSource:body.importSource==="GDColon CCLocalLevels JSON"?"GDColon CCLocalLevels JSON":"GDEX .gmd"
+    importSource:body.importSource==="GDColon CCLocalLevels JSON"?"GDColon CCLocalLevels JSON":body.importSource==="GDShare .gmd"?"GDShare .gmd":"GDEX .gmd"
    };
    const likes=Number(body.likes||0);if(!Number.isFinite(likes))return reply({error:"Invalid like count."},400);
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
