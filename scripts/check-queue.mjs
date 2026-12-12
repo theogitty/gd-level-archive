@@ -1,4 +1,5 @@
 // Read-only queue audit. Never selects the large playable level_data field.
+// This pass also verifies status changes made by the current uploader batch.
 // This revision verifies the post-bulk-import pending queue without downloading blobs.
 const base = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
