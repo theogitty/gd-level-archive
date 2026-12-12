@@ -1,0 +1,27 @@
+name: Archive queue audit
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/check-queue.mjs"
+      - "scripts/hourly-uploader.mjs"
+      - ".github/workflows/archive-queue-audit.yml"
+  schedule:
+    - cron: "41 */12 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Audit queue using read-only Supabase access
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/check-queue.mjs
