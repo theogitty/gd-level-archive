@@ -13,7 +13,7 @@ const sourceRows = rows.map((row) => {
   };
 });
 const ids = [...new Set(sourceRows.map((row) => row.id))]
-  .filter((id) => /^\\d+$/.test(id));
+  .filter((id) => /^[0-9]+$/.test(id));
 
 const filter = `online_id IN [${ids.join(", ")}]`;
 const url = new URL("https://history.geometrydash.eu/api/v1/search/level/advanced/");
