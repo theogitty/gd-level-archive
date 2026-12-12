@@ -251,6 +251,7 @@ async function decodeGdHistoryLevelString(encoded){
 }
 function gdHistoryGameVersion(value){
  const n=String(value||"").replaceAll(".","");
+ if(!/^[0-9]+$/.test(n))return "";
  if(n.length===2)return n[0]+"."+n[1];
  if(n.length>2)return n[0]+"."+n.slice(1);
  return n||"";
@@ -268,8 +269,9 @@ async function parseGdHistoryGdlvl(file){
  const levelData=await decodeGdHistoryLevelString(get("k4"));
  if(levelData.length<20||levelData.length>LOCAL_LEVEL_MAX||!levelData.includes(";")||!levelData.includes(","))throw Error("The .gdlvl file does not contain a valid full level string, or it exceeds the 7 MB limit.");
  const num=key=>Number(get(key)||0),flag=key=>get(key)===true||String(get(key))==="1"||String(get(key)).toLowerCase()==="true";
- const demon=flag("k25"),auto=flag("k33"),demonType=num("k76"),demonNames={1:"Easy Demon",2:"Medium Demon",3:"Hard Demon",4:"Insane Demon",5:"Extreme Demon"};
- const difficulty=demon?(demonNames[demonType]||"Demon"):auto?"Auto":({10:"Easy",20:"Normal",30:"Hard",40:"Harder",50:"Insane"}[num("k9")]||"Unrated");
+ const demon=flag("k25"),auto=flag("k33"),demonType=num("k76"),demonNames={3:"Easy Demon",4:"Medium Demon",5:"Insane Demon",6:"Extreme Demon"};
+ const rating=num("k9"),ratingSum=num("k10"),difficultyIndex=rating>0?Math.round(ratingSum/rating):0;
+ const difficulty=demon?(demonNames[demonType]||"Hard Demon"):auto?"Auto":ratingSum>=5?({1:"Easy",2:"Normal",3:"Hard",4:"Harder",5:"Insane"}[difficultyIndex]||"Unrated"):"Unrated";
  const length=({0:"Tiny",1:"Short",2:"Medium",3:"Long",4:"XL"})[num("k23")]||"Tiny";
  const metadata={name,author:String(get("k5")||""),description:decodeBase64Text(String(get("k3")||"")),playerID:String(get("k6")||""),accountID:String(get("k60")||""),difficulty,length,stars:num("k26"),gameVersion:gdHistoryGameVersion(get("k17")),downloads:num("k11"),version:num("k16")||1,officialSong:num("k8"),customSong:String(get("k45")||"0"),twoPlayer:flag("k43"),auto,verifiedCoins:flag("k65"),starsRequested:num("k66"),epicValue:num("k75"),demonType,objects:num("k48"),timestamp:num("k95"),coins:num("k64"),editorTime:num("k80"),totalEditorTime:num("k81"),songIDs:String(get("k104")||""),sfxIDs:String(get("k105")||""),uploadDate:""};
  return {id,name,levelData,metadata,likes:num("k22")};
