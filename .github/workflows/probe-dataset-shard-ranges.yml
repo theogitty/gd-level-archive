@@ -1,0 +1,21 @@
+name: Probe dataset shard range support
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/probe-dataset-shard-ranges.mjs"
+      - ".github/workflows/probe-dataset-shard-ranges.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test HTTP range support without downloading full shards
+        run: node scripts/probe-dataset-shard-ranges.mjs
