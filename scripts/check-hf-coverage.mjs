@@ -1,5 +1,9 @@
-// Read-only coverage check against a public Hugging Face Geometry Dash dataset.
+// Read-only coverage check against public Geometry Dash metadata snapshots.
+// Uses the small metadata-only JSONL files, not the 62.8 GB full-data dataset.
 // This script never imports level data or uploads anything.
+import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
+
 const base = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!base || !key) throw new Error("Missing SUPABASE_URL or Supabase secret key.");
@@ -20,6 +24,7 @@ async function readPending() {
     url.searchParams.set("limit", "1000");
     const response = await fetch(url, {
       headers: { ...headers, "range-unit": "items", range: offset + "-" + (offset + 999) },
+      signal: AbortSignal.timeout(30000),
     });
     const text = await response.text();
     if (!response.ok) throw new Error("Supabase queue read failed with HTTP " + response.status + ": " + text.slice(0, 300));
@@ -30,73 +35,59 @@ async function readPending() {
   return rows;
 }
 
-async function queryHuggingFace(ids) {
-  const clauses = ids.map((id) => '"level_id"=' + id);
-  const url = new URL("https://datasets-server.huggingface.co/filter");
-  url.searchParams.set("dataset", "yusp48/geometry-dash-levels");
-  url.searchParams.set("config", "default");
-  url.searchParams.set("split", "train");
-  url.searchParams.set("where", clauses.length === 1 ? clauses[0] : "(" + clauses.join(" OR ") + ")");
-  url.searchParams.set("offset", "0");
-  url.searchParams.set("length", "100");
-
-  let lastError;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      const response = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(60000) });
-      const body = await response.text();
-      if (!response.ok) throw new Error("Hugging Face filter returned HTTP " + response.status + ": " + body.slice(0, 450));
-      const data = JSON.parse(body);
-      if (!Array.isArray(data.rows)) throw new Error("Hugging Face filter response did not contain rows.");
-      return data;
-    } catch (error) {
-      lastError = error;
-      if (attempt === 3) break;
-      await new Promise((resolve) => setTimeout(resolve, 1000 * (attempt + 1)));
-    }
+async function scanJsonl(url, label, wanted, found) {
+  console.log("Downloading metadata snapshot:", label);
+  const response = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12 * 60 * 1000) });
+  if (!response.ok || !response.body) {
+    const text = response.body ? await response.text() : "";
+    throw new Error(label + " download failed with HTTP " + response.status + ": " + text.slice(0, 300));
   }
-  throw lastError;
+  const input = Readable.fromWeb(response.body);
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  let scanned = 0;
+  for await (const line of lines) {
+    if (!line.trim()) continue;
+    let row;
+    try { row = JSON.parse(line); } catch { continue; }
+    scanned++;
+    const id = String(row.level_id ?? row.id ?? "");
+    if (!wanted.has(id)) continue;
+    const existing = found.get(id);
+    const match = {
+      id,
+      name: String(row.level_name || row.name || ""),
+      likes: Number(row.likes || 0),
+      downloads: Number(row.downloads || 0),
+      stars: Number(row.stars || 0),
+      featureScore: Number(row.feature_score || 0),
+      uploadDate: String(row.upload_date || ""),
+      playerId: String(row.player_id || ""),
+    };
+    if (existing) existing.sources.push(label);
+    else found.set(id, { ...match, sources: [label] });
+  }
+  console.log("Scanned", scanned.toLocaleString("en-US"), "metadata rows from", label, ".");
 }
 
 const pending = await readPending();
-const ids = pending.map((row) => String(row.level_id)).filter((id) => /^\d+$/.test(id));
-console.log("Pending queue rows:", pending.length);
-console.log("Checking", ids.length, "IDs against yusp48/geometry-dash-levels (default/train).");
-
+const wanted = new Set(pending.map((row) => String(row.level_id)));
 const found = new Map();
-let partialAny = false;
-let totalMatches = 0;
-const batchSize = 100;
-for (let offset = 0; offset < ids.length; offset += batchSize) {
-  const batch = ids.slice(offset, offset + batchSize);
-  const data = await queryHuggingFace(batch);
-  partialAny ||= Boolean(data.partial);
-  totalMatches += Number(data.num_rows_total || 0);
-  for (const item of data.rows) {
-    const row = item && item.row;
-    if (!row) continue;
-    const id = String(row.level_id ?? "");
-    const levelString = typeof row.level_string === "string" ? row.level_string : "";
-    if (!ids.includes(id) || !levelString || (Array.isArray(item.truncated_cells) && item.truncated_cells.length > 0)) continue;
-    found.set(id, {
-      id,
-      name: String(row.level_name || ""),
-      encodedLevelStringLength: levelString.length,
-      likes: Number(row.likes || 0),
-      stars: Number(row.stars || 0),
-      uploadDate: String(row.upload_date || ""),
-    });
-  }
-  if ((offset / batchSize) % 5 === 0) {
-    console.log("Checked", Math.min(offset + batchSize, ids.length), "of", ids.length, "queue IDs.");
-  }
-  await new Promise((resolve) => setTimeout(resolve, 250));
-}
+console.log("Pending queue rows:", pending.length);
 
-console.log("Dataset index partial:", partialAny ? "YES — results cover only a partial dataset index" : "NO");
-console.log("Rows matched by ID:", totalMatches);
-console.log("Usable matches with a level string:", found.size);
-for (const item of found.values()) {
-  console.log("MATCH", JSON.stringify(item));
-}
-console.log("Coverage audit complete. No database rows were changed and no level data was imported.");
+await scanJsonl(
+  "https://huggingface.co/datasets/yusp48/geometry-dash-levels/resolve/main/2024_300k_nodata/2024_300k_nodata.jsonl",
+  "2024_300k_nodata",
+  wanted,
+  found,
+);
+await scanJsonl(
+  "https://huggingface.co/datasets/yusp48/geometry-dash-levels/resolve/main/2026_50k_rated_nodata/2026_50k_rated_nodata.jsonl",
+  "2026_50k_rated_nodata",
+  wanted,
+  found,
+);
+
+console.log("Pending IDs found in metadata snapshots:", found.size, "of", pending.length);
+console.log("IDs not present in these snapshots:", pending.length - found.size);
+for (const match of found.values()) console.log("METADATA_MATCH", JSON.stringify(match));
+console.log("This was a metadata-only audit. It did not download level strings, change Supabase, or upload to Internet Archive.");
