@@ -74,13 +74,7 @@ try{
     };
     console.log("Using GDEX-imported data for level "+id+".");
    }else{
-    const form=new URLSearchParams();form.set("secret","Wmfd2893gb7");form.set("levelID",id);
-    const gd=await fetch("https://www.boomlings.com/database/downloadGJLevel22.php",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:form.toString()});
-    const response=await gd.text();
-    if(gd.status===403){const msg="Boomlings returned HTTP 403; uploader paused. No levels in this haul were marked archived.";for(const x of selected)await patch(x.level_id,{last_error:msg,last_checked_at:Date.now()});await finish("paused:geometry-dash-http-403");console.error(msg);process.exit(0)}
-    if(!gd.ok)throw Error("Geometry Dash returned HTTP "+gd.status+": "+response.slice(0,160));
-    for(const p of response.split("#")[0].split(":").reduce((a,v,i,arr)=>{if(i%2===0&&arr[i+1]!==undefined)a.push([v,arr[i+1]]);return a},[]))fields[p[0]]=p[1];
-    if(String(fields["1"]||"")!==id||!fields["4"]||!/^[A-Za-z0-9_+/=-]+$/.test(fields["4"]))throw Error("Geometry Dash response did not contain valid playable level data.");
+    throw Error("No imported full level data; automatic Boomlings retrieval is disabled.");
    }
    const title=fields["2"]||row.title||"Untitled Geometry Dash level",creator=meta.author||"Unknown creator",difficultyLabel=meta.difficulty||"Unrated",date=fields["28"]||meta.uploadDate||"Unknown date";
    const xmlEscape=v=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
