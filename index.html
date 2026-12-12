@@ -15,7 +15,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262&#10;https://gdbrowser.com/u/creatorname"></textarea><div style="text-align:right"><button id="submit">Add levels</button></div><p id="status" role="status" aria-live="polite"></p></form>
 <section aria-labelledby="gdex-heading">
 <h2 id="gdex-heading">Import GMD level backups</h2>
-<p>Select one or more full <code>.gmd</code> level files exported by GDEX or GDShare. For GDShare, open <strong>My Levels</strong> in Geometry Dash, select your levels, and use its export button to save them as individual <code>.gmd</code> files. The archive accepts both formats and saves complete level data so the hourly uploader can work without contacting Boomlings. GDShare 1.6.0 targets Geometry Dash 2.2081 on Android and iOS; do not assume it works on 2.2091. GDEX metadata-only JSON exports are not sufficient.</p>
+<p>Select one or more full <code>.gmd</code> level files exported by GDEX or GDShare, or downloaded from a public GMD backup. The importer accepts both plain and compressed <code>k4</code> level strings and expands compressed data locally in your browser. For GDShare, open <strong>My Levels</strong> in Geometry Dash, select your levels, and use its export button to save them as individual <code>.gmd</code> files. Complete level data is saved so the hourly uploader can work without contacting Boomlings. GDShare 1.6.0 targets Geometry Dash 2.2081 on Android and iOS; do not assume it works on 2.2091. GDEX metadata-only JSON exports are not sufficient.</p>
 <input id="gdexFiles" type="file" accept=".gmd,application/xml,text/xml" multiple>
 <div style="text-align:right"><button id="importGdex" type="button">Import .gmd files</button></div>
 <p id="gdexStatus" role="status" aria-live="polite"></p>
@@ -189,7 +189,12 @@ function plistPairs(dict){
  for(let i=0;i<nodes.length-1;i++){if(nodes[i].tagName==="key"||nodes[i].tagName==="k"){out[nodes[i].textContent||""]=nodes[i+1];i++;}}
  return out;
 }
-function parseGdexGmd(xml){
+async function normalizeGmdLevelData(value){
+ const encoded=String(value||"").trim();
+ if(encoded.startsWith("H4")||encoded.startsWith("eJ"))return await decodeGdHistoryLevelString(encoded);
+ return encoded;
+}
+async function parseGdexGmd(xml){
  const doc=new DOMParser().parseFromString(xml,"application/xml");
  if(doc.getElementsByTagName("parsererror").length)throw Error("This file is not valid GMD plist XML.");
  const root=doc.querySelector("plist > dict");if(!root)throw Error("The GMD plist root was not found.");
@@ -199,7 +204,7 @@ function parseGdexGmd(xml){
   if(!entry)throw Error("The GDEX export does not contain a level entry.");
   const id=entry[0].slice(2),detail=plistPairs(entry[1]),name=detail.k2?.textContent||"",dataNode=detail.k4;
   if(!dataNode||dataNode.tagName!=="string")throw Error("The GDEX GMD export is missing its full k4 level data.");
-  const levelData=dataNode.textContent||"";
+  const levelData=await normalizeGmdLevelData(dataNode.textContent||"");
   if(!/^[0-9]{1,12}$/.test(id)||levelData.length<20||!levelData.includes(";")||!levelData.includes(","))throw Error("The GDEX file does not contain a valid full level string.");
   return {id,name,levelData,format:"GDEX"};
  }
@@ -211,7 +216,7 @@ function parseGdexGmd(xml){
  const name=detail.k2?.textContent||"";
  const dataNode=detail.k4;
  if(!dataNode||dataNode.tagName!=="string")throw Error("This GMD is neither a GDEX export nor a GDShare level export with full k4 data.");
- const levelData=dataNode.textContent||"";
+ const levelData=await normalizeGmdLevelData(dataNode.textContent||"");
  if(!/^[0-9]{1,12}$/.test(id)||levelData.length<20||!levelData.includes(";")||!levelData.includes(","))throw Error("The GDShare GMD does not contain a valid full level string.");
  return {id,name,levelData,format:"GDShare"};
 }
@@ -224,7 +229,7 @@ gdexButton.addEventListener("click",async()=>{
    try{
     if(!file.name.toLowerCase().endsWith(".gmd"))throw Error("Only GDEX .gmd files are supported.");
     if(file.size>7_500_000)throw Error("File exceeds the 7.5 MB import limit.");
-    const parsed=parseGdexGmd(await file.text());
+    const parsed=await parseGdexGmd(await file.text());
     let d={};
     try{const mr=await fetch("https://gdbrowser.com/api/level/"+encodeURIComponent(parsed.id));if(mr.ok){const candidate=await mr.json();if(!candidate.error)d=candidate}}catch{}
     const metadata={name:parsed.name||d.name||"",author:d.author||d.creator||"",description:d.description||"",playerID:d.playerID||"",accountID:d.accountID||"",difficulty:d.difficultyFace||d.difficulty||"",length:d.length||"",stars:Number(d.stars||0),gameVersion:d.gameVersion||"",downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:d.uploadDate||d.uploaded||d.date||d.createdAt||""};
