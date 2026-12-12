@@ -91,7 +91,7 @@ gdexButton.addEventListener("click",async()=>{
     try{const mr=await fetch("https://gdbrowser.com/api/level/"+encodeURIComponent(parsed.id));if(mr.ok){const candidate=await mr.json();if(!candidate.error)d=candidate}}catch{}
     const metadata={name:parsed.name||d.name||"",author:d.author||d.creator||"",description:d.description||"",playerID:d.playerID||"",accountID:d.accountID||"",difficulty:d.difficultyFace||d.difficulty||"",length:d.length||"",stars:Number(d.stars||0),gameVersion:d.gameVersion||"",uploadDate:d.uploadDate||d.uploaded||d.date||d.createdAt||""};
     const likes=Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0);
-    const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:parsed.id,name:metadata.name,levelData:parsed.levelData,metadata,likes})});
+    const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:parsed.id,name:metadata.name,levelData:parsed.levelData,metadata,likes,importSource:parsed.format==="GDShare"?"GDShare .gmd":"GDEX .gmd"})});
     const result=await sent.json();if(!sent.ok)throw Error(result.error||("Import failed with HTTP "+sent.status));
     done++;
    }catch(err){errors.push(file.name+": "+(err.message||String(err)))}
