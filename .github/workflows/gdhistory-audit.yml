@@ -1,0 +1,41 @@
+name: GDHistory read-only coverage audit
+
+on:
+  push:
+    paths:
+      - "scripts/gdhistory-audit.mjs"
+      - ".github/workflows/gdhistory-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gdhistory-read-only-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check audit script syntax
+        run: node --check scripts/gdhistory-audit.mjs
+      - name: Run read-only public coverage audit
+        env:
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/gdhistory-audit.mjs
+      - name: Save coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gdhistory-coverage-report
+          path: |
+            migration/gdhistory-coverage.json
+            migration/gdhistory-probe-*.gdlvl
+          if-no-files-found: warn
