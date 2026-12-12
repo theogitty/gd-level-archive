@@ -1,0 +1,21 @@
+name: Probe public level-data fallbacks
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/probe-public-level-sources.mjs"
+      - ".github/workflows/probe-public-level-sources.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Probe public sources at low request volume
+        run: node scripts/probe-public-level-sources.mjs
