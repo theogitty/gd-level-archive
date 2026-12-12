@@ -24,7 +24,7 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - GitHub Pages serves the static frontend.
 - Supabase PostgreSQL stores levels, hourly run locks, and rate-limit counters.
 - Supabase Edge Function `archive-api` provides `POST /levels/check`, `POST /levels`, and `POST /levels/gdex-import`.
-- GitHub Actions runs the uploader hourly; rows with an imported GDEX `.gmd` are prioritized ahead of rows requiring a live Boomlings download.
+- GitHub Actions runs the uploader hourly; rows with imported GDEX, GDShare, or GDColon level data are prioritized ahead of rows requiring a live Boomlings download.
 - Internet Archive remains the archive destination.
 
 The intake page supports numeric level IDs, GDBrowser level links, full GDEX `.gmd` imports, GDShare `.gmd` imports, and GDColon local created-level JSON imports. Creator-profile and in-game list imports are not yet included.
