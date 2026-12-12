@@ -4,7 +4,13 @@
 :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b0b0e;color:#f2f2f5}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}main{width:min(100%,600px)}header{display:flex;justify-content:flex-end;margin-bottom:24px}a{color:#aaa;text-decoration:none;font-size:13px}a:hover{color:white}textarea{width:100%;min-height:170px;resize:vertical;border:1px solid #34343d;border-radius:12px;background:#15151b;color:#f4f4f6;padding:16px;font:inherit;line-height:1.5}button{margin-top:12px;border:0;border-radius:9px;background:#eee;color:#111;padding:11px 18px;font-weight:700;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.note{font-size:12px;color:#777;line-height:1.6;margin-top:24px}
 input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd}h2{font-size:18px;margin:0 0 8px}section{margin-top:28px;padding-top:22px;border-top:1px solid #292930}section p{color:#aaa;font-size:13px;line-height:1.55}#gdexStatus{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}</style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@myjunkarchive" target="_blank" rel="noopener">Internet Archive profile</a></header>
 <!-- Local save import support enabled; deploy revision 2026-12-12 -->
-<h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p><p>Paste Geometry Dash level IDs, GDBrowser level links, or creator profile links, one per line.</p>
+<h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
+<section aria-labelledby="manual-upload-heading">
+<h2 id="manual-upload-heading">Manual upload check</h2>
+<p>Request an immediate uploader run instead of waiting for the hourly schedule. This does not bypass Internet Archive limits. Manual requests have a 10-minute cooldown.</p>
+<div style="text-align:right"><button id="forceUpload" type="button">Force upload check</button></div>
+<p id="forceUploadStatus" role="status" aria-live="polite"></p>
+</section><p>Paste Geometry Dash level IDs, GDBrowser level links, or creator profile links, one per line.</p>
 <form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262&#10;https://gdbrowser.com/u/creatorname"></textarea><div style="text-align:right"><button id="submit">Add levels</button></div><p id="status" role="status" aria-live="polite"></p></form>
 <section aria-labelledby="gdex-heading">
 <h2 id="gdex-heading">Import GMD level backups</h2>
@@ -31,6 +37,17 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 </main><script>
 const API="https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const healthLabel=document.getElementById("archiveHealth");
+const forceUploadButton=document.getElementById("forceUpload"),forceUploadStatus=document.getElementById("forceUploadStatus");
+forceUploadButton.addEventListener("click",async()=>{
+ forceUploadButton.disabled=true;forceUploadStatus.textContent="Requesting a manual uploader run…";
+ try{
+  const response=await fetch(API+"/force-upload",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+  const result=await response.json();
+  if(!response.ok)throw Error(result.error||("Request failed with HTTP "+response.status));
+  forceUploadStatus.textContent=result.message||"Manual upload check queued. Check GitHub Actions for progress.";
+ }catch(error){forceUploadStatus.textContent=error.message||String(error)}
+ finally{forceUploadButton.disabled=false}
+});
 fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");healthLabel.textContent="Archive online · "+d.pending+" waiting · "+d.uploaded+" archived";}).catch(()=>{healthLabel.textContent="Archive status could not be checked right now.";});
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
