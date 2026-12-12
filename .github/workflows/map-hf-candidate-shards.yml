@@ -1,0 +1,26 @@
+name: Map queue IDs to full dataset shards
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/map-hf-candidate-shards.mjs"
+      - ".github/workflows/map-hf-candidate-shards.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check script syntax
+        run: node --check scripts/map-hf-candidate-shards.mjs
+      - name: Map queue IDs to public dataset shards using 2 KB range reads
+        env:
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/map-hf-candidate-shards.mjs
