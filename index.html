@@ -37,6 +37,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
  <select id="gdhistoryCatalogueCreator"><option value="">All creators</option></select>
 </div>
 <p id="gdhistoryCatalogueStatus" role="status" aria-live="polite">Loading the verified download catalogue…</p>
+<p id="gdhistoryPriorityStatus" role="status" aria-live="polite">Checking GDHistory priority-download requests…</p>
 <div id="gdhistoryCatalogueList" class="catalogue-list"></div>
 <p class="note">Some browsers display the raw file instead of downloading it. In that case, right-click or long-press <strong>Save .gdlvl</strong> and choose <strong>Save link as…</strong>. Keep the <code>.gdlvl</code> extension; do not save the displayed page as HTML. Downloaded files can be selected together in the importer above.</p>
 <p><a href="migration/gdhistory-downloads.json" download>Download the complete catalogue as JSON</a></p>
@@ -432,6 +433,7 @@ localButton.addEventListener("click",async()=>{
 const catalogueSearch=document.getElementById("gdhistoryCatalogueSearch");
 const catalogueCreator=document.getElementById("gdhistoryCatalogueCreator");
 const catalogueStatus=document.getElementById("gdhistoryCatalogueStatus");
+const cataloguePriorityStatus=document.getElementById("gdhistoryPriorityStatus");
 const catalogueList=document.getElementById("gdhistoryCatalogueList");
 const alreadyArchivedIds=new Set(["77240636"]);
 let catalogueRows=[];
@@ -482,5 +484,18 @@ if(catalogueSearch&&catalogueCreator&&catalogueStatus&&catalogueList){
    renderGdHistoryCatalogue();
   })
   .catch(error=>{catalogueStatus.textContent="The recovery catalogue could not be loaded ("+(error.message||String(error))+"). The direct JSON catalogue link above may still be available."});
+ fetch("migration/gdhistory-refresh-requests.json",{cache:"no-store"})
+  .then(async response=>{if(!response.ok)throw Error("HTTP "+response.status);return response.json()})
+  .then(report=>{
+   const counts=report.counts||{};
+   const accepted=Number(counts.queued||0)+Number(counts.alreadyQueued||0);
+   const total=Number(report.currentUnmatchedCount??report.targetCount??0);
+   const notYet=Number(counts.notRequested||0)+Number(counts.errors||0);
+   const updated=report.updatedAt?new Date(report.updatedAt):null;
+   const updatedText=updated&&!Number.isNaN(updated.getTime())?" Last request check: "+updated.toLocaleString()+".":"";
+   if(total===0){cataloguePriorityStatus.textContent="There are currently no unmatched levels awaiting a GDHistory priority request."+updatedText;return}
+   cataloguePriorityStatus.textContent="GDHistory has accepted priority-download requests for "+accepted+" of "+total+" currently unmatched level(s). "+(notYet?notYet+" still need a successful request. ":"")+"Acceptance means queued, not retrieved: downloadable backups will appear above after GDHistory processes and publishes them."+updatedText;
+  })
+  .catch(error=>{cataloguePriorityStatus.textContent="GDHistory request status is unavailable ("+(error.message||String(error))+")."});
 }
 </script></body></html>
