@@ -97,10 +97,11 @@ async function fetchProfileLevels(item){
   let added=0;
   for(const level of levels){if(!all.has(level.id)){all.set(level.id,level);added++}if(all.size>=10000)break}
   if(!added){warning="GDBrowser repeated a page; stopped to avoid importing duplicates.";break}
-  const first=Array.isArray(data)?data[0]:data;
-  const pages=Number(first&&(first.pages||first.totalPages||first.pageCount)||0);
-  if(pages>0&&page+1>=Math.min(500,pages))break;
-  if(pages<=0&&levels.length<10)break;
+  // GDBrowser's pages field is not a reliable total-page count.
+  // Live checks returned pages=1 even while page=1 and page=2 had more results.
+  // Continue until the endpoint returns fewer than its 10-result page size.
+  if(levels.length<10)break;
+  await pause(1000);
  }
  if(!all.size)throw Error("No uploaded levels were returned for "+profile.name+".");
  return {levels:[...all.values()],warning,profile};
