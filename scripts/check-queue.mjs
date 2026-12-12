@@ -58,3 +58,4 @@ console.log("Read-only queue audit passed: " + rows.length + " pending rows; " +
   " still need a permitted online source or local import.");
 console.log("Imported data sources:", JSON.stringify(importedSources));
 console.log("Ready level IDs:", ready.map((row) => String(row.level_id) + " " + String(row.title || "")).join(" | "));
+// Trigger a fresh post-import queue audit; this file is read-only.
