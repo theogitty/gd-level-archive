@@ -21,6 +21,6 @@ jobs:
         run: node --check scripts/probe-main-dataset-row-mapping.mjs
       - name: Verify metadata row offsets against public full-data slices
         env:
-          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: node scripts/probe-main-dataset-row-mapping.mjs
