@@ -72,7 +72,9 @@ function decodeGdlvl(encodedFile, expectedId) {
   const levelData = decodeLevelString(k4);
   if (
     levelData.length < 20 ||
-    levelData.length > 7_000_000 ||
+    // Some historical levels exceed the browser importer's 7 MB guard. This
+    // restore path permits up to 20 MB, while remaining bounded.
+    levelData.length > 20_000_000 ||
     !levelData.includes(";") ||
     !levelData.includes(",")
   ) {
