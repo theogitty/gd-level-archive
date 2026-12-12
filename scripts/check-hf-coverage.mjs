@@ -59,7 +59,7 @@ async function queryHuggingFace(ids) {
 }
 
 const pending = await readPending();
-const ids = pending.map((row) => String(row.level_id)).filter((id) => /^\\d+$/.test(id));
+const ids = pending.map((row) => String(row.level_id)).filter((id) => /^\d+$/.test(id));
 console.log("Pending queue rows:", pending.length);
 console.log("Checking", ids.length, "IDs against yusp48/geometry-dash-levels (default/train).");
 
