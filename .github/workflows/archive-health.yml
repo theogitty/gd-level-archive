@@ -1,5 +1,10 @@
 name: Archive health check
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/archive-health.yml"
+      - "supabase/functions/archive-api/index.ts"
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
