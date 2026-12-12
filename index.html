@@ -8,7 +8,8 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <section aria-labelledby="manual-upload-heading">
 <h2 id="manual-upload-heading">Manual upload check</h2>
 <p>Enter your private manual-upload passphrase to request an immediate run. This does not bypass Internet Archive limits. Manual requests have a 10-minute cooldown.</p>
-<label for="manualUploadPassphrase" style="display:block;color:#aaa;font-size:13px;margin:12px 0 6px">Owner passphrase</label><input id="manualUploadPassphrase" type="password" autocomplete="off" spellcheck="false" style="width:100%;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd">
+<label for="manualUploadPassphrase" style="display:block;color:#aaa;font-size:13px;margin:12px 0 6px">Owner passphrase (required for imports and manual uploads)</label><input id="manualUploadPassphrase" type="password" autocomplete="off" spellcheck="false" style="width:100%;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd">
+<p class="note">Enter the owner passphrase here before importing playable level data. It is sent to the archive API over HTTPS and cleared after the import or manual-upload request.</p>
 <div style="text-align:right"><button id="forceUpload" type="button">Force upload check</button></div>
 <p id="forceUploadStatus" role="status" aria-live="polite"></p>
 </section><p>Paste Geometry Dash level IDs, GDBrowser level links, or creator profile links, one per line.</p>
@@ -237,6 +238,7 @@ async function parseGdexGmd(xml){
 }
 gdexButton.addEventListener("click",async()=>{
  const files=[...(gdexFiles.files||[])];if(!files.length){gdexStatus.textContent="Choose at least one GDEX .gmd file.";return}
+ if(!manualUploadPassphrase.value){gdexStatus.textContent="Enter the owner passphrase above before importing.";manualUploadPassphrase.focus();return}
  gdexButton.disabled=true;let done=0,errors=[];
  try{
   for(const file of files){
@@ -249,7 +251,7 @@ gdexButton.addEventListener("click",async()=>{
     try{const mr=await fetch("https://gdbrowser.com/api/level/"+encodeURIComponent(parsed.id));if(mr.ok){const candidate=await mr.json();if(!candidate.error)d=candidate}}catch{}
     const metadata={name:parsed.name||d.name||"",author:d.author||d.creator||"",description:d.description||"",playerID:d.playerID||"",accountID:d.accountID||"",difficulty:d.difficultyFace||d.difficulty||"",length:d.length||"",stars:Number(d.stars||0),gameVersion:d.gameVersion||"",downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:d.uploadDate||d.uploaded||d.date||d.createdAt||""};
     const likes=Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0);
-    const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:parsed.id,name:metadata.name,levelData:parsed.levelData,metadata,likes,importSource:parsed.format==="GDShare"?"GDShare .gmd":"GDEX .gmd"})});
+    const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json","x-archive-admin-token":manualUploadPassphrase.value},body:JSON.stringify({id:parsed.id,name:metadata.name,levelData:parsed.levelData,metadata,likes,importSource:parsed.format==="GDShare"?"GDShare .gmd":"GDEX .gmd"})});
     const result=await sent.json();if(!sent.ok)throw Error(result.error||("Import failed with HTTP "+sent.status));
     done++;
    }catch(err){errors.push(file.name+": "+(err.message||String(err)))}
@@ -257,7 +259,7 @@ gdexButton.addEventListener("click",async()=>{
   }
   gdexStatus.textContent="Imported "+done+" of "+files.length+" file(s) from GDEX/GDShare."+ (errors.length?" Errors: "+errors.join(" | "):" The hourly uploader will process imported levels first.");
   if(done===files.length)gdexFiles.value="";
- }finally{gdexButton.disabled=false}
+ }finally{manualUploadPassphrase.value="";gdexButton.disabled=false}
 });
 const localFiles=document.getElementById("localLevelFiles"),localButton=document.getElementById("importLocalLevels"),localStatus=document.getElementById("localLevelStatus");
 const LOCAL_IMPORT_SOURCE="GDColon CCLocalLevels JSON";
@@ -319,6 +321,7 @@ async function parseGdHistoryGdlvl(file){
 const gdhistoryFiles=document.getElementById("gdhistoryFiles"),gdhistoryButton=document.getElementById("importGdHistory"),gdhistoryStatus=document.getElementById("gdhistoryStatus");
 gdhistoryButton.addEventListener("click",async()=>{
  const files=[...(gdhistoryFiles.files||[])];if(!files.length){gdhistoryStatus.textContent="Choose one or more .gdlvl files first.";return}
+ if(!manualUploadPassphrase.value){gdhistoryStatus.textContent="Enter the owner passphrase above before importing.";manualUploadPassphrase.focus();return}
  gdhistoryButton.disabled=true;let done=0,errors=[];
  try{
   for(let i=0;i<files.length;i++){
@@ -326,7 +329,7 @@ gdhistoryButton.addEventListener("click",async()=>{
    try{
     if(!file.name.toLowerCase().endsWith(".gdlvl"))throw Error("Only .gdlvl files are supported in this importer.");
     const parsed=await parseGdHistoryGdlvl(file);
-    const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:parsed.id,name:parsed.name,levelData:parsed.levelData,metadata:parsed.metadata,likes:parsed.likes,importSource:"GDHistory .gdlvl"})});
+    const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json","x-archive-admin-token":manualUploadPassphrase.value},body:JSON.stringify({id:parsed.id,name:parsed.name,levelData:parsed.levelData,metadata:parsed.metadata,likes:parsed.likes,importSource:"GDHistory .gdlvl"})});
     const result=await sent.json();if(!sent.ok)throw Error(result.error||("Import failed with HTTP "+sent.status));
     done++;
    }catch(err){errors.push(file.name+": "+(err.message||String(err)))}
@@ -334,7 +337,7 @@ gdhistoryButton.addEventListener("click",async()=>{
   }
   gdhistoryStatus.textContent="Imported "+done+" of "+files.length+" GDHistory file(s)."+(errors.length?" Errors: "+errors.join(" | "):" The hourly uploader will process imported levels first.");
   if(done===files.length)gdhistoryFiles.value="";
- }finally{gdhistoryButton.disabled=false}
+ }finally{manualUploadPassphrase.value="";gdhistoryButton.disabled=false}
 });
 async function decodeLocalLevelData(stored){
  let raw=String(stored||"").trim();
@@ -371,6 +374,7 @@ async function pendingQueueIds(ids){
 localButton.addEventListener("click",async()=>{
  const files=[...(localFiles.files||[])];
  if(!files.length){localStatus.textContent="Choose a GDColon *_levels.json export first.";return}
+ if(!manualUploadPassphrase.value){localStatus.textContent="Enter the owner passphrase above before importing.";manualUploadPassphrase.focus();return}
  localButton.disabled=true;let imported=0,skipped=0,errors=[];
  try{
   for(const file of files){
@@ -412,7 +416,7 @@ localButton.addEventListener("click",async()=>{
       epicValue:Number(row.epicValue||0),demonType:Number(row.demonType||0),objects:Number(row.objects||0),timestamp:Number(row.timestamp||0),
       uploadDate:""
      };
-     const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id,name:metadata.name,levelData,metadata,likes:Number(row.likes||0),importSource:LOCAL_IMPORT_SOURCE})});
+     const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json","x-archive-admin-token":manualUploadPassphrase.value},body:JSON.stringify({id,name:metadata.name,levelData,metadata,likes:Number(row.likes||0),importSource:LOCAL_IMPORT_SOURCE})});
      const result=await sent.json();
      if(!sent.ok){
       if(sent.status===409){skipped++;continue}
@@ -426,7 +430,7 @@ localButton.addEventListener("click",async()=>{
   localStatus.textContent="Imported "+imported+" level(s); skipped "+skipped+" non-matching, unlisted, externally modified, missing-data, or already-archived entries."+ (errors.length?" Errors: "+errors.slice(0,8).join(" | ")+(errors.length>8?" | and "+(errors.length-8)+" more.":""):" The hourly uploader will process imported data first.");
   if(imported>0)localFiles.value="";
  }catch(err){localStatus.textContent=err.message||String(err)}
- finally{localButton.disabled=false}
+ finally{manualUploadPassphrase.value="";localButton.disabled=false}
 });
 
 // Public GDHistory recovery catalogue. Links point to records whose stored level data was verified.
