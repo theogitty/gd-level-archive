@@ -19,8 +19,48 @@ Deno.serve(async(req)=>{
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  const url=new URL(req.url),path=url.pathname.replace(/\/$/,"");
  try{
-  const raw=await req.text();if(raw.length>5_000_000)return reply({error:"Request is too large."},413);
+  const raw=await req.text();if(raw.length>8_000_000)return reply({error:"Request is too large."},413);
   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
+  if(path.endsWith("/levels/gdex-import")){
+   const id=String(body.id||"");
+   const levelData=typeof body.levelData==="string"?body.levelData:"";
+   if(!/^[0-9]{1,12}$/.test(id))return reply({error:"The GDEX file does not contain a valid numeric level ID."},400);
+   if(levelData.length<20||levelData.length>7_000_000||!levelData.includes(";")||!levelData.includes(","))return reply({error:"The GDEX file does not contain a valid full level string, or it exceeds the 7 MB limit."},400);
+   const inputMeta=body.metadata&&typeof body.metadata==="object"?body.metadata:{};
+   const name=String(body.name||inputMeta.name||"").slice(0,500);
+   const meta={
+    name,
+    author:String(inputMeta.author||"").slice(0,200),
+    description:String(inputMeta.description||"").slice(0,4000),
+    playerID:String(inputMeta.playerID||"").slice(0,32),
+    accountID:String(inputMeta.accountID||"").slice(0,32),
+    difficulty:String(inputMeta.difficulty||"").slice(0,40),
+    length:String(inputMeta.length||"").slice(0,20),
+    stars:Number.isFinite(Number(inputMeta.stars))?Number(inputMeta.stars):0,
+    gameVersion:String(inputMeta.gameVersion||"").slice(0,20),
+    uploadDate:String(inputMeta.uploadDate||"").slice(0,100),
+    importSource:"GDEX .gmd"
+   };
+   const likes=Number(body.likes||0);if(!Number.isFinite(likes))return reply({error:"Invalid like count."},400);
+   const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
+   const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip));const ipHash=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,"0")).join("");
+   const {data:rate,error:rateErr}=await db.rpc("consume_rate_limit",{p_ip_hash:ipHash,p_now:Date.now()});if(rateErr)throw rateErr;if(!rate)return reply({error:"Too many import requests. Wait a minute and try again."},429);
+   const {data:existing,error:existingErr}=await db.from("levels").select("level_id,status,submitted_at,likes,metadata_json,title").eq("level_id",id).maybeSingle();
+   if(existingErr)throw existingErr;
+   if(existing?.status==="uploaded")return reply({error:"This level is already marked as archived; refusing to replace its data."},409);
+   if(!existing){
+    const {count,error:countErr}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");
+    if(countErr)throw countErr;
+    if((count||0)>=10000)return reply({error:"The pending archive queue is full."},429);
+   }
+   const savedMeta={...(existing?.metadata_json||{}),...meta};
+   const row={source_url:"https://gdbrowser.com/"+id,status:"pending",submitted_at:existing?.submitted_at||Date.now(),title:name||existing?.title||null,likes:Math.trunc(likes),metadata_json:savedMeta,level_data:levelData,last_checked_at:null,last_error:null};
+   const write=existing
+    ?await db.from("levels").update(row).eq("level_id",id).select("level_id").single()
+    :await db.from("levels").insert({level_id:id,...row}).select("level_id").single();
+   if(write.error)throw write.error;
+   return reply({imported:true,id,source:"GDEX GMD",message:"Full GDEX level data saved. The hourly uploader will archive it without requesting Boomlings."});
+  }
   if(path.endsWith("/levels/check")){
    if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>1000)return reply({error:"Supply between 1 and 1,000 level IDs."},400);
    const ids=[...new Set(body.ids.map((x:any)=>String(x)))];if(ids.some((x:string)=>!/^[0-9]{1,12}$/.test(x)))return reply({error:"Invalid level ID."},400);
