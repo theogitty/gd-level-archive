@@ -19,6 +19,7 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - [ ] Verify a real `.gdlvl` upload and Internet Archive metadata.
 - [x] Add a read-only API/database health endpoint and scheduled health workflow.
 - [x] Make uploader queue selection page through the full 10,000-row queue and retry oldest-checked entries first.
+- [x] Add a read-only scheduled audit of Supabase REST access and pending queue contents.
 - [ ] Re-export/reconcile D1 changes immediately before cutover.
 
 ## Replacement layout
