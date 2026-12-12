@@ -3,10 +3,11 @@
 // the row is still uploaded and the payload is still NULL.
 import { deflateSync, gunzipSync, gzipSync, inflateSync } from "node:zlib";
 
-const base = process.env.SUPABASE_URL;
-const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-if (!base || !key) throw new Error("Missing SUPABASE_URL or Supabase key.");
-if (process.env.RESTORE_ARCHIVED_PAYLOADS !== "YES") {
+const base = process.env.SUPABASE_URL || "";
+const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const selfTestOnly = process.argv.includes("--self-test");
+if (!selfTestOnly && (!base || !key)) throw new Error("Missing SUPABASE_URL or Supabase key.");
+if (!selfTestOnly && process.env.RESTORE_ARCHIVED_PAYLOADS !== "YES") {
   throw new Error("RESTORE_ARCHIVED_PAYLOADS must be YES before any restoration is allowed.");
 }
 
@@ -95,6 +96,7 @@ function selfTest() {
 }
 selfTest();
 console.log("Synthetic .gdlvl restoration self-test passed.");
+if (selfTestOnly) process.exit(0);
 
 async function request(url, options = {}, attempts = 4) {
   let lastError;
@@ -107,11 +109,11 @@ async function request(url, options = {}, attempts = 4) {
       if (response.ok) return response;
       const body = await response.text();
       const error = new Error("HTTP " + response.status + ": " + body.slice(0, 250));
-      if (![408, 425, 429].includes(response.status) && response.status < 500) throw error;
-      lastError = error;
+      if (![408, 425, 429].includes(response.status) && response.status < 500) error.permanent = true;
+      throw error;
     } catch (error) {
+      if (error?.permanent || attempt === attempts - 1) throw error;
       lastError = error;
-      if (attempt === attempts - 1) throw error;
     }
     if (attempt < attempts - 1) await sleep(1000 * (attempt + 1));
   }
