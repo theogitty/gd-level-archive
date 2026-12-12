@@ -62,6 +62,7 @@ for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
       likes: hit.cache_likes ?? null,
       downloads: hit.cache_downloads ?? null,
       level_string_available: hit.cache_level_string_available === true,
+      is_public: typeof hit.is_public === "boolean" ? hit.is_public : null,
       available_versions: hit.cache_available_versions ?? null,
       needs_updating: hit.cache_needs_updating === true,
       deleted: hit.is_deleted === true,
@@ -78,6 +79,10 @@ for (let offset = 0; offset < ids.length; offset += BATCH_SIZE) {
 const indexed = [...hitsById.values()].sort((a, b) => Number(a.level_id) - Number(b.level_id));
 const withString = indexed.filter((item) => item.level_string_available);
 const withoutString = indexed.filter((item) => !item.level_string_available);
+const publicWithString = indexed.filter((item) => item.is_public === true && item.level_string_available);
+const nonPublicWithString = indexed.filter((item) => item.is_public === false && item.level_string_available);
+const publicWithoutString = indexed.filter((item) => item.is_public === true && !item.level_string_available);
+const publicFlagMissing = indexed.filter((item) => item.is_public === null);
 const notIndexed = ids.filter((id) => !hitsById.has(id));
 const summary = {
   source_exported_at: snapshot.exportedAt ?? null,
@@ -86,6 +91,10 @@ const summary = {
   index_matches: indexed.length,
   indexed_with_cached_level_string: withString.length,
   indexed_without_cached_level_string: withoutString.length,
+  indexed_public_with_cached_level_string: publicWithString.length,
+  indexed_non_public_with_cached_level_string: nonPublicWithString.length,
+  indexed_public_without_cached_level_string: publicWithoutString.length,
+  indexed_without_public_flag: publicFlagMissing.length,
   not_found_in_search_index: notIndexed.length,
   note: "Search-index availability is only a candidate indicator. The index does not expose GDHistory's is_public flag, and cache_search_available can include older non-public levels. No per-level endpoints or file downloads were used; no Supabase or Internet Archive data was changed.",
   matches: indexed,
@@ -94,7 +103,7 @@ const summary = {
 
 const csvColumns = [
   "level_id", "name", "creator", "stars", "likes", "downloads",
-  "level_string_available", "available_versions", "needs_updating",
+  "level_string_available", "is_public", "available_versions", "needs_updating",
   "deleted", "search_available",
 ];
 const csvCell = (value) => '"' + String(value ?? "").replaceAll('"', '""') + '"';
@@ -115,6 +124,10 @@ const markdown = [
   `| Matches in GDHistory search index | ${summary.index_matches} |`,
   `| Indexed with cached level string | ${summary.indexed_with_cached_level_string} |`,
   `| Indexed without cached level string | ${summary.indexed_without_cached_level_string} |`,
+  `| Public and cached string available | ${summary.indexed_public_with_cached_level_string} |`,
+  `| Non-public but cached string available | ${summary.indexed_non_public_with_cached_level_string} |`,
+  `| Public, no cached string | ${summary.indexed_public_without_cached_level_string} |`,
+  `| Missing public flag in result | ${summary.indexed_without_public_flag} |`,
   `| Not found in search index | ${summary.not_found_in_search_index} |`,
   "",
   "> **Important:** These are search-index indicators only, not verified public downloads. GDHistory's index does not expose its `is_public` flag. No level record/detail endpoints or file downloads were requested. No Supabase or Internet Archive data was changed.",
@@ -127,6 +140,9 @@ console.log(JSON.stringify({
   indexMatches: summary.index_matches,
   withCachedLevelString: summary.indexed_with_cached_level_string,
   withoutCachedLevelString: summary.indexed_without_cached_level_string,
+  publicWithCachedLevelString: summary.indexed_public_with_cached_level_string,
+  nonPublicWithCachedLevelString: summary.indexed_non_public_with_cached_level_string,
+  publicFlagMissing: summary.indexed_without_public_flag,
   notIndexed: summary.not_found_in_search_index,
 }, null, 2));
 process.env.GITHUB_STEP_SUMMARY && await writeFile(process.env.GITHUB_STEP_SUMMARY, markdown + "\n");
