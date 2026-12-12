@@ -29,7 +29,7 @@ try{
    const fields={};for(const p of response.split("#")[0].split(":").reduce((a,v,i,arr)=>{if(i%2===0&&arr[i+1]!==undefined)a.push([v,arr[i+1]]);return a},[]))fields[p[0]]=p[1];
    if(String(fields["1"]||"")!==id||!fields["4"]||!/^[A-Za-z0-9_\-+/=]+$/.test(fields["4"]))throw Error("Geometry Dash response did not contain valid playable level data.");
    const meta=typeof row.metadata_json==="string"?JSON.parse(row.metadata_json):row.metadata_json||{};
-   const title=fields["2"]||row.title||"Untitled Geometry Dash level",creator=meta.author||"Unknown creator",difficulty=meta.difficulty||"Unrated",date=fields["28"]||meta.uploadDate||"Unknown date";
+   const title=fields["2"]||row.title||"Untitled Geometry Dash level",creator=meta.author||"Unknown creator",difficultyLabel=meta.difficulty||"Unrated",date=fields["28"]||meta.uploadDate||"Unknown date";
    const xmlEscape=v=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
    const difficultyNumerator=Number(fields["9"]||0),isDemon=Number(fields["17"]||0)===1;
    const difficultyMap={10:1,20:2,30:3,40:4,50:5},textDifficulty={auto:0,easy:1,normal:2,hard:3,harder:4,insane:5,demon:6,"easy demon":6,"medium demon":6,"hard demon":6,"insane demon":6,"extreme demon":6};
