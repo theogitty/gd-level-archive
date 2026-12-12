@@ -14,7 +14,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 </section>
 <section aria-labelledby="local-save-heading">
 <h2 id="local-save-heading">Import your local created-level backup (GDColon)</h2>
-<p>On <a href="https://gdcolon.com/gdsave/" target="_blank" rel="noopener">GDColon Save Explorer</a>, open your own <code>CCLocalLevels.dat</code>, choose <strong>Created Levels → Download → Fancy Data (.json)</strong>, and set <strong>Include full level data</strong> to <strong>True</strong>. Select the resulting <code>*_levels.json</code> file here. The save is read locally in your browser. This importer only sends levels that have a numeric online ID, are marked uploaded, are not marked unlisted or edited, and already exist as pending entries in this archive queue. Unuploaded drafts and unlisted levels are skipped.</p>
+<p>On <a href="https://gdcolon.com/gdsave/" target="_blank" rel="noopener">GDColon Save Explorer</a>, open your own <code>CCLocalLevels.dat</code>, choose <strong>Created Levels → Download → Fancy Data (.json)</strong>, and set <strong>Include full level data</strong> to <strong>True</strong>. Select the resulting <code>*_levels.json</code> file here. The save is read locally in your browser. This importer only sends levels that have a numeric online ID, are marked uploaded, are not unlisted or flagged as modified outside Geometry Dash, and already exist as pending entries in this archive queue. Unuploaded drafts and unlisted levels are skipped. The file contains your local copy, which may differ from the published online version if you edited it after uploading.</p>
 <input id="localLevelFiles" type="file" accept=".json,application/json" multiple>
 <div style="text-align:right"><button id="importLocalLevels" type="button">Import matching local levels</button></div>
 <p id="localLevelStatus" role="status" aria-live="polite"></p>
@@ -154,6 +154,7 @@ localButton.addEventListener("click",async()=>{
    const ids=[...chosen.keys()],pending=await pendingQueueIds(ids);
    const candidates=[...chosen.entries()].filter(([id])=>pending.has(id));
    skipped+=chosen.size-candidates.length;
+   if(candidates.length&&!window.confirm("This will import "+candidates.length+" local level copy/copies for IDs already pending in the archive. A local copy may differ from the published online version if it was edited after upload. Continue?")){skipped+=candidates.length;continue}
    for(let i=0;i<candidates.length;i++){
     const [id,row]=candidates[i];
     localStatus.textContent="Processing "+file.name+": level "+id+" ("+(i+1)+"/"+candidates.length+")…";
@@ -182,7 +183,7 @@ localButton.addEventListener("click",async()=>{
     await delay(800);
    }
   }
-  localStatus.textContent="Imported "+imported+" level(s); skipped "+skipped+" non-matching, private, edited, missing-data, or already-archived entries."+ (errors.length?" Errors: "+errors.slice(0,8).join(" | ")+(errors.length>8?" | and "+(errors.length-8)+" more.":""):" The hourly uploader will process imported data first.");
+  localStatus.textContent="Imported "+imported+" level(s); skipped "+skipped+" non-matching, unlisted, externally modified, missing-data, or already-archived entries."+ (errors.length?" Errors: "+errors.slice(0,8).join(" | ")+(errors.length>8?" | and "+(errors.length-8)+" more.":""):" The hourly uploader will process imported data first.");
   if(imported>0)localFiles.value="";
  }catch(err){localStatus.textContent=err.message||String(err)}
  finally{localButton.disabled=false}
