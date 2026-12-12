@@ -33,7 +33,7 @@ try{
     const importedDifficulty=String(meta.difficulty||"").toLowerCase();
     const importedNumerator=({easy:10,normal:20,hard:30,harder:40,insane:50,auto:0})[importedDifficulty]??0;
     fields={
-     "1":id,"2":meta.name||row.title||"Untitled Geometry Dash level","3":meta.description||"",
+     "1":id,"2":meta.name||row.title||"Untitled Geometry Dash level","3":Buffer.from(String(meta.description||""),"utf8").toString("base64"),
      "4":deflateSync(Buffer.from(row.level_data,"utf8")).toString("base64").replace(/\+/g,"-").replace(/\//g,"_"),
      "6":meta.playerID||"0","9":String(importedNumerator),"10":String(meta.downloads||0),
      "12":String(meta.officialSong??meta.songID??meta.customSongID??0),"14":String(row.likes||0),
