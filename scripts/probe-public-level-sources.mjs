@@ -64,6 +64,38 @@ async function probeGdBrowser(id) {
   }
 }
 
+
+async function probeOfficial(id) {
+  const url = "https://www.boomlings.com/database/downloadGJLevel22.php";
+  try {
+    const body = new URLSearchParams({ levelID: id, secret: "Wmfd2893gb7", binaryVersion: "51" });
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "text/plain" },
+      body,
+      signal: AbortSignal.timeout(20000)
+    });
+    const text = await response.text();
+    const decoded = extractGdProxyLevel(text);
+    return {
+      source: "Official Boomlings endpoint (ordinary request)",
+      id,
+      http: response.status,
+      bodyBytes: Buffer.byteLength(text),
+      responsePrefix: text.slice(0, 90).replace(/[^\\x20-\\x7E]/g, "?"),
+      playableData: Boolean(decoded),
+      decodedCharacters: decoded ? decoded.length : 0
+    };
+  } catch (error) {
+    return {
+      source: "Official Boomlings endpoint (ordinary request)",
+      id,
+      error: String(error).slice(0, 180),
+      cause: String(error?.cause?.code || error?.cause?.message || "").slice(0, 120)
+    };
+  }
+}
+
 async function probeGdProxy(id) {
   const url = "https://gdproxy.net/database/downloadGJLevel22.php";
   try {
@@ -97,6 +129,8 @@ for (const id of ids) {
   await wait(1800);
   results.push(await probeGdProxy(id));
   await wait(1800);
+  results.push(await probeOfficial(id));
+  await wait(1800);
 }
 console.log("PROBE_RESULTS " + JSON.stringify({
   testedIds: ids,
@@ -104,6 +138,7 @@ console.log("PROBE_RESULTS " + JSON.stringify({
   summary: {
     gdbrowserPlayable: results.filter(x => x.source.startsWith("GDBrowser") && x.playableData).length,
     gdproxyPlayable: results.filter(x => x.source.startsWith("GD Proxy") && x.playableData).length,
+    officialPlayable: results.filter(x => x.source.startsWith("Official Boomlings") && x.playableData).length,
     totalAttempts: results.length
   }
 }));
