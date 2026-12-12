@@ -27,7 +27,14 @@ async function findExistingArchiveFile(identifier,levelId){
  const r=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
  if(r.status===404)return null;
  if(!r.ok)throw Error("Internet Archive duplicate check returned HTTP "+r.status+"; refusing to upload until checked.");
- const m=await r.json();if(!Array.isArray(m.files))throw Error("Internet Archive metadata response had no file list.");
+ const m=await r.json();
+ if(!Array.isArray(m.files)){
+  // IA can return a valid item stub before its first file has been uploaded.
+  // Treat it as empty only when the response positively identifies this item.
+  if(m&&m.metadata&&String(m.metadata.identifier||"")===identifier&&!m.error)return null;
+  const keys=m&&typeof m==="object"?Object.keys(m).slice(0,12).join(", "):typeof m;
+  throw Error("Internet Archive metadata response was not a verifiable file listing (HTTP "+r.status+", keys: "+keys+"). Refusing to upload until checked.");
+ }
  const suffix="-"+String(levelId)+".gdlvl";
  const prior=m.files.find(f=>f&&typeof f.name==="string"&&(f.name.endsWith(suffix)||f.name===String(levelId)+".gdlvl"));
  return prior?.name||null;
@@ -50,7 +57,7 @@ try{
  const count=pending.length, importedCount=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0).length, cooldown=Math.max(6,Math.ceil(importedCount/15)+2),cutoff=Date.now()-cooldown*3600000;
  // Do not repeatedly hit Boomlings while its API is returning HTTP 403. Only
  // process rows that already contain full level data from an approved import.
- const selected=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0&&(!x.last_checked_at||Number(x.last_checked_at)<=cutoff)).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)).slice(0,15);
+ const selected=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0&&(isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff)).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)).slice(0,15);
  if(!selected.length){const waiting=pending.filter(x=>typeof x.level_data!=="string"||!x.level_data.length).length;await finish(waiting?"waiting_for_full_level_data:"+waiting:"empty");console.log(waiting?"No pending level contains imported full data; waiting without contacting Boomlings.":"No eligible imported level data is waiting.");process.exit(0)}
  const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
  const lr=await fetch(limitUrl);const ld=await lr.json();if(!lr.ok||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit or rationing; no upload attempted.");process.exit(0)}
