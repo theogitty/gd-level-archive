@@ -11,7 +11,7 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 - The original Cloudflare archive has not been changed.
 - The original migration contained 561 level records. The latest read-only audit on 12 December 2026 reported **560 pending** and **1 uploaded**.
 - Of those 560 pending rows, **363 already contain full playable data** and **197 still need it**.
-- GDHistory has public playable records for 502 of the original IDs. Comparing those against the ready queue shows **138 more pending levels** can be sourced from the GDHistory catalogue; the other 59 pending levels currently have no playable GDHistory match.
+- GDHistory has 502 public playable records for the original IDs. Comparing them against the latest ready queue shows **138 pending levels** can still be recovered from GDHistory; the other 59 pending levels currently have no playable GDHistory match.
 - The Seven Seas (ID `77240636`) was imported successfully and its `.gdlvl` file was confirmed on Internet Archive: [open archive item](https://archive.org/details/gd-level-archive-77240636).
 - Boomlings has been returning HTTP 403 to automatic download requests. A queued level still needs full playable data from a permitted backup or local export before the uploader can archive it.
 
@@ -19,7 +19,7 @@ Website: https://theogitty.github.io/gd-level-archive/
 
 ## Bulk GDHistory backup catalogue
 
-A read-only check of the original 561 queued IDs found **502 public GDHistory records with playable level data**. A second check identified a downloadable historical record for all 502, with no lookup errors. One of those, The Seven Seas (ID `77240636`), is already archived, so it is marked as such in the catalogue. The three files you have already imported may also appear there.
+A read-only check of the original 561 queued IDs found **502 public GDHistory records with playable level data**. A second check identified a downloadable historical record for all 502, with no lookup errors. Comparing the catalogue with the latest queue audit leaves **138 pending IDs** that still need data from GDHistory. The website now shows those 138 first by default; the full 502-record catalogue remains available from the JSON link. The Seven Seas (ID `77240636`) is already archived and is excluded from the outstanding list. The 138-entry view is a snapshot from 12 December 2026 at 18:17 UTC, so it may not immediately reflect files you import afterwards.
 
 1. Open the [archive website](https://theogitty.github.io/gd-level-archive/).
 2. Scroll to **Find public GDHistory backups for queued levels**.
@@ -29,7 +29,7 @@ A read-only check of the original 561 queued IDs found **502 public GDHistory re
 6. Repeat for a batch of levels, then scroll to **Import GDHistory .gdlvl backups**.
 7. Select the downloaded files together and tap **Import .gdlvl files**.
 
-An import confirmation means the playable data has entered the queue, not that it has been uploaded to Internet Archive. The hourly uploader processes up to 15 levels per run, so a large batch will be archived over multiple runs. Do not download or import The Seven Seas again; it is already archived.
+An import confirmation means the playable data has entered the queue, not that it has been uploaded to Internet Archive. The hourly uploader is scheduled at 17 minutes past each hour (UTC) and processes up to 15 levels per run, so a large batch will be archived over multiple runs. Manual runs still respect Internet Archive limits and the per-hour lock. Do not download or import The Seven Seas again; it is already archived.
 
 The generated download index is also available as [JSON](migration/gdhistory-downloads.json). It contains exact GDHistory record IDs and direct public download links.
 
