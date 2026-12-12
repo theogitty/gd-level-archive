@@ -91,4 +91,4 @@ console.log("Uploaded rows without a canonical Supabase payload:", uploadedWitho
 if (uploadedWithoutData.length) {
   console.log("Uploaded IDs missing their Supabase source payload:", uploadedWithoutData.map((row) => String(row.level_id)).join(", "));
 }
-// Trigger a fresh post-import queue audit; this file is read-only.
+// Trigger a final post-restoration integrity audit; this file is read-only.
