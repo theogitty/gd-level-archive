@@ -7,6 +7,15 @@ if(!base||!key||!access||!secret)throw Error("Missing required repository secret
 const headers={apikey:key,...(key.startsWith("sb_secret_")?{}:{authorization:"Bearer "+key}),"content-type":"application/json"};
 async function rest(path,opts={}){const r=await fetch(base+"/rest/v1/"+path,{...opts,headers:{...headers,...opts.headers}});const t=await r.text();if(!r.ok)throw Error("Supabase REST "+r.status+": "+t.slice(0,300));return t?JSON.parse(t):null}
 async function patch(id,data){await rest("levels?level_id=eq."+encodeURIComponent(id)+"&status=neq.uploaded",{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify(data)})}
+async function findExistingArchiveFile(identifier,levelId){
+ const r=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
+ if(r.status===404)return null;
+ if(!r.ok)throw Error("Internet Archive duplicate check returned HTTP "+r.status+"; refusing to upload until checked.");
+ const m=await r.json();if(!Array.isArray(m.files))throw Error("Internet Archive metadata response had no file list.");
+ const suffix="-"+String(levelId)+".gdlvl";
+ const prior=m.files.find(f=>f&&typeof f.name==="string"&&(f.name.endsWith(suffix)||f.name===String(levelId)+".gdlvl"));
+ return prior?.name||null;
+}
 const now=Date.now(),slot=Math.floor(now/3600000);
 const lock=await rest("hourly_runs?on_conflict=hour_slot",{method:"POST",headers:{"prefer":"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({hour_slot:slot,started_at:now,outcome:"running"})});
 if(!lock?.length){console.log("This hourly slot has already been processed.");process.exit(0)}
@@ -25,8 +34,8 @@ try{
  for(const row of selected){
   const id=String(row.level_id),identifier="gd-level-archive-"+id;
   try{
-   const md=await fetch("https://archive.org/metadata/"+identifier);
-   if(md.ok){const m=await md.json();const suffix="-"+id+".gdlvl";const prior=(m.files||[]).find(f=>typeof f.name==="string"&&(f.name.endsWith(suffix)||f.name===id+".gdlvl"));if(prior){await patch(id,{status:"uploaded",archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null});continue}}
+   const prior=await findExistingArchiveFile(identifier,id);
+   if(prior){await patch(id,{status:"uploaded",archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null});continue}
    const meta=typeof row.metadata_json==="string"?JSON.parse(row.metadata_json):row.metadata_json||{};
    let fields={};
    if(typeof row.level_data==="string"&&row.level_data.length>10){
