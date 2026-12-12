@@ -26,10 +26,11 @@ async function scanMetadata(url){
   if(!line.trim())continue;
   let row;try{row=JSON.parse(line)}catch{idx++;continue}
   const id=String(row.level_id??"");
-  if(wanted.has(id))positions.set(id,idx);
+  positions.set(id,idx);
+  if(wanted.has(id))matches.set(id,idx);
   idx++;
  }
- return {positions,total:idx};
+ return {positions,matches,total:idx};
 }
 
 async function shardFirstId(url,label){
@@ -42,8 +43,8 @@ async function shardFirstId(url,label){
 }
 async function mapDataset(label,metadataUrl,folder,prefix,count){
  console.log("Scanning",label,"metadata file.");
- const {positions,total}=await scanMetadata(metadataUrl);
- console.log(label,"metadata rows:",total,"queue matches:",positions.size);
+ const {positions,matches,total}=await scanMetadata(metadataUrl);
+ console.log(label,"metadata rows:",total,"queue matches:",matches.size);
  const starts=[];
  for(let i=0;i<count;i++){
   const num=String(i).padStart(5,"0");
@@ -59,7 +60,7 @@ async function mapDataset(label,metadataUrl,folder,prefix,count){
  starts.sort((a,b)=>a.start-b.start);
  for(let i=1;i<starts.length;i++)if(starts[i].start<=starts[i-1].start)throw new Error(label+" shard starts are not strictly increasing.");
  const counts=new Map();
- for(const [id,index] of positions){
+ for(const [id,index] of matches){
   let selected=starts[0];
   for(const item of starts){if(item.start<=index)selected=item;else break;}
   counts.set(selected.shard,(counts.get(selected.shard)||0)+1);
@@ -67,7 +68,7 @@ async function mapDataset(label,metadataUrl,folder,prefix,count){
  const rows=[...counts.entries()].sort((a,b)=>a[0]-b[0]).map(([shard,n])=>({shard,count:n,start:starts.find(x=>x.shard===shard)?.start}));
  console.log(label,"candidate shard distribution:",JSON.stringify(rows));
  console.log(label,"queued matches within shard coverage:",[...counts.values()].reduce((a,b)=>a+b,0));
- return {positions,starts,counts};
+ return {positions,matches,starts,counts};
 }
 const a=await mapDataset(
  "2024_300k",
@@ -77,6 +78,6 @@ const b=await mapDataset(
  "2026_50k_rated",
  "https://huggingface.co/datasets/yusp48/geometry-dash-levels/resolve/main/2026_50k_rated_nodata/2026_50k_rated_nodata.jsonl",
  "2026_50k_rated","levels-v2-",39);
-const all=new Set([...a.positions.keys(),...b.positions.keys()]);
+const all=new Set([...a.matches.keys(),...b.matches.keys()]);
 console.log("Unique pending candidate IDs across both snapshots:",all.size);
 console.log("Candidate IDs already equipped with full data were excluded from mapping.");
