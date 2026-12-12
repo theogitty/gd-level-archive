@@ -29,7 +29,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 </section>
 <section aria-labelledby="gdhistory-catalogue-heading">
 <h2 id="gdhistory-catalogue-heading">Find public GDHistory backups for queued levels</h2>
-<p>GDHistory has a public playable-data record for 502 of the 561 original queued IDs. Search the catalogue below and use <strong>Save .gdlvl</strong> beside a level to download its historical backup. The Seven Seas is marked as already archived.</p>
+<p>The list below shows the <strong>138 queued levels still missing playable data</strong>, based on the read-only queue audit from 12 December 2026 at 18:17 UTC. Use <strong>Save .gdlvl</strong> beside a level to download its historical backup. The complete 502-record GDHistory index remains available as JSON below.</p>
 <div class="catalogue-controls">
  <label for="gdhistoryCatalogueSearch">Search by level, ID, or creator</label>
  <input id="gdhistoryCatalogueSearch" type="search" placeholder="e.g. Payload, 77241646, Split72">
@@ -442,7 +442,7 @@ function renderGdHistoryCatalogue(){
   if(author&&row.author!==author)return false;
   return !q||[row.title,row.id,row.author,row.gdHistoryName].some(value=>String(value||"").toLowerCase().includes(q));
  });
- catalogueStatus.textContent="Showing "+filtered.length+" of "+catalogueRows.length+" indexed levels. The Seven Seas is already archived.";
+ catalogueStatus.textContent="Showing "+filtered.length+" of "+catalogueRows.length+" outstanding levels from the read-only queue audit (12 Dec 2026, 18:17 UTC). This list is a snapshot and may include a level you have imported since that audit.";
  const fragment=document.createDocumentFragment();
  for(const item of filtered){
   const row=document.createElement("div");row.className="backup-row";
@@ -466,7 +466,7 @@ function renderGdHistoryCatalogue(){
 if(catalogueSearch&&catalogueCreator&&catalogueStatus&&catalogueList){
  catalogueSearch.addEventListener("input",renderGdHistoryCatalogue);
  catalogueCreator.addEventListener("change",renderGdHistoryCatalogue);
- fetch("migration/gdhistory-downloads.json",{cache:"no-store"})
+ fetch("migration/gdhistory-needed-downloads.json",{cache:"no-store"})
   .then(async response=>{if(!response.ok)throw Error("HTTP "+response.status);return response.json()})
   .then(data=>{
    catalogueRows=Array.isArray(data.downloads)?data.downloads.slice():[];
