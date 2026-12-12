@@ -5,7 +5,7 @@ const access=process.env.IA_S3_ACCESS_KEY, secret=process.env.IA_S3_SECRET_KEY;
 if(!base||!key||!access||!secret)throw Error("Missing required repository secrets: SUPABASE_URL, SUPABASE_SECRET_KEY, IA_S3_ACCESS_KEY, IA_S3_SECRET_KEY.");
 const headers={apikey:key,authorization:"Bearer "+key,"content-type":"application/json"};
 async function rest(path,opts={}){const r=await fetch(base+"/rest/v1/"+path,{...opts,headers:{...headers,...opts.headers}});const t=await r.text();if(!r.ok)throw Error("Supabase REST "+r.status+": "+t.slice(0,300));return t?JSON.parse(t):null}
-async function patch(id,data){await rest("levels?level_id=eq."+encodeURIComponent(id),{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify(data)})}
+async function patch(id,data){await rest("levels?level_id=eq."+encodeURIComponent(id)+"&status=neq.uploaded",{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify(data)})}
 const now=Date.now(),slot=Math.floor(now/3600000);
 const lock=await rest("hourly_runs?on_conflict=hour_slot",{method:"POST",headers:{"prefer":"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({hour_slot:slot,started_at:now,outcome:"running"})});
 if(!lock?.length){console.log("This hourly slot has already been processed.");process.exit(0)}
