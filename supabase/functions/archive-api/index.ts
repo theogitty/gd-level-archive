@@ -64,6 +64,15 @@ Deno.serve(async(req)=>{
   const raw=await req.text();if(raw.length>8_000_000)return reply({error:"Request is too large."},413);
   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
   if(path.endsWith("/levels/gdex-import")){
+   // Playable-data writes update the canonical archive, so this endpoint is
+   // owner-only. Reuse the already configured MANUAL_UPLOAD_SECRET.
+   const adminSecret=Deno.env.get("MANUAL_UPLOAD_SECRET");
+   if(!adminSecret)return reply({error:"Owner-authenticated imports are not configured. MANUAL_UPLOAD_SECRET must be set in Supabase function secrets."},503);
+   const supplied=req.headers.get("x-archive-admin-token")||"";
+   const expectedBytes=new TextEncoder().encode(adminSecret),suppliedBytes=new TextEncoder().encode(supplied);
+   let mismatch=expectedBytes.length^suppliedBytes.length;
+   for(let i=0;i<Math.max(expectedBytes.length,suppliedBytes.length);i++)mismatch|=(expectedBytes[i%Math.max(1,expectedBytes.length)]||0)^(suppliedBytes[i%Math.max(1,suppliedBytes.length)]||0);
+   if(!supplied||mismatch!==0)return reply({error:"Owner authentication is required before importing playable level data."},401);
    const id=String(body.id||"");
    const levelData=typeof body.levelData==="string"?body.levelData:"";
    if(!/^[0-9]{1,12}$/.test(id))return reply({error:"The GDEX file does not contain a valid numeric level ID."},400);
