@@ -27,8 +27,8 @@ jobs:
         run: node --check scripts/gdhistory-audit.mjs
       - name: Run read-only public coverage audit
         env:
-          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: node scripts/gdhistory-audit.mjs
       - name: Save coverage report
         if: always()
