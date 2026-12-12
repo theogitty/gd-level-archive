@@ -13,6 +13,13 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div style="text-align:right"><button id="importGdex" type="button">Import .gmd files</button></div>
 <p id="gdexStatus" role="status" aria-live="polite"></p>
 </section>
+<section aria-labelledby="gdhistory-heading">
+<h2 id="gdhistory-heading">Import GDHistory .gdlvl backups</h2>
+<p>Select one or more public <code>.gdlvl</code> files downloaded from GDHistory. This importer reads the compressed file in your browser, extracts the playable level string, and sends only that level and its metadata to the archive. It does not send your Geometry Dash save file or account details.</p>
+<input id="gdhistoryFiles" type="file" accept=".gdlvl,application/x-gdlvl,application/octet-stream" multiple>
+<div style="text-align:right"><button id="importGdHistory" type="button">Import .gdlvl files</button></div>
+<p id="gdhistoryStatus" role="status" aria-live="polite"></p>
+</section>
 <section aria-labelledby="local-save-heading">
 <h2 id="local-save-heading">Import your local created-level backup (GDColon)</h2>
 <p>On Android with Geometry Dash 2.2091, <a href="https://github.com/M336G/ExportSaveData" target="_blank" rel="noopener">Export Save Data</a> is a Geode mod that can export this file: open the Account page, choose Export, then choose <strong>Levels only</strong> (not Both). Its current build is beta and does not list iOS support. Then open <a href="https://gdcolon.com/gdsave/" target="_blank" rel="noopener">GDColon Save Explorer</a> and select your <code>CCLocalLevels.dat</code>. Alternatively, on Geometry Dash 2.2081, use GDShare's GMD export above instead. In GDColon choose <strong>Created Levels → Download → Fancy Data (.json)</strong>, and set <strong>Include full level data</strong> to <strong>True</strong>. Select the resulting <code>*_levels.json</code> file here. The save is read locally in your browser. This importer only sends levels that have a numeric online ID, are marked uploaded, are not unlisted or flagged as modified outside Geometry Dash, and already exist as pending entries in this archive queue. Unuploaded drafts and unlisted levels are skipped. The file contains your local copy, which may differ from the published online version if you edited it after uploading.</p>
