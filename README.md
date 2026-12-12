@@ -35,6 +35,22 @@ The frontend accepts full `.gmd` exports produced by [GDEX](https://github.com/x
 
 GDEX documents two level-data routes: Boomlings and `gdproxy.net`. The latter is a third-party relay to the same Geometry Dash service, not an independent level cache. This migration does **not** call that relay automatically: its operator's terms and permission for unattended bulk archival have not been verified. Instead, the archive accepts a GDEX `.gmd` supplied by the user. This provides a manual, per-level handoff but does not automatically solve the Boomlings HTTP 403 issue.
 
+## GDHistory search-index audit (2026-12-12)
+
+A search-only audit compared the 561 IDs in the 2026-12-11 D1 export with GDHistory's public advanced-search index. Results are saved in the GitHub Actions artifact for [run 48961492809](https://github.com/theogitty/gd-level-archive/actions/runs/48961492809).
+
+- 510 IDs were present in the search index; all 510 records returned `is_public = true`.
+- 502 of those reported `cache_level_string_available = true`.
+- 8 public indexed records reported no cached level string. All 8 reported zero available versions and needed updating.
+- 51 IDs were not present in the search index. This is not proof that GDHistory lacks them: its search page reported that an index update was in progress.
+- Of the 502 cached-string candidates, 85 reported more than one available version.
+
+This was a read-only search-index audit. It did not download level files, call the per-level detail/record endpoints, write to Supabase, or upload anything to Internet Archive.
+
+**Why the 502 candidates have not been imported:** the search index returns visibility and cache-availability fields, but not the GDHistory record ID required by its `.gdlvl` download route. The alternative per-level record methods can save a missing best-record pointer, and record serialization calls `upgrade_data()`, which may update GDHistory's own cache. Those endpoints were deliberately not used in bulk. Therefore, the 502 are promising candidates, not verified or imported files.
+
+The read-only audit implementation is `scripts/gdhistory-index-audit.mjs`, with workflow `.github/workflows/gdhistory-index-audit.yml`. It can be manually re-run from GitHub Actions.
+
 ## Important operational constraints
 
 - Keep the existing Cloudflare Worker and D1 unchanged until the replacement is verified and reconciled.
