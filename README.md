@@ -17,14 +17,16 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - [x] Add Actions secrets `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `IA_S3_ACCESS_KEY`, and `IA_S3_SECRET_KEY`.
 - [x] Deploy the Edge Function and frontend (initial deployment).
 - [ ] Verify a real `.gdlvl` upload and Internet Archive metadata.
+- [x] Add a read-only API/database health endpoint and scheduled health workflow.
+- [x] Make uploader queue selection page through the full 10,000-row queue and retry oldest-checked entries first.
 - [ ] Re-export/reconcile D1 changes immediately before cutover.
 
 ## Replacement layout
 
 - GitHub Pages serves the static frontend.
 - Supabase PostgreSQL stores levels, hourly run locks, and rate-limit counters.
-- Supabase Edge Function `archive-api` provides `POST /levels/check`, `POST /levels`, and `POST /levels/gdex-import`.
-- GitHub Actions runs the uploader hourly; rows with imported GDEX, GDShare, or GDColon level data are prioritized ahead of rows requiring a live Boomlings download.
+- Supabase Edge Function `archive-api` provides `GET /health`, `POST /levels/check`, `POST /levels`, and `POST /levels/gdex-import`. The health route checks the Edge Function's database credentials and reports pending/uploaded counts without exposing level data.
+- GitHub Actions runs the uploader hourly; it pages through up to 10,000 pending rows, prioritizes imported GDEX, GDShare, or GDColon level data, and orders retries by oldest check time to avoid starving later queue entries. A separate scheduled health workflow checks the public API and database every six hours.
 - Internet Archive remains the archive destination.
 
 The intake page supports numeric level IDs, GDBrowser level links, full GDEX `.gmd` imports, GDShare `.gmd` imports, and GDColon local created-level JSON imports. Creator-profile and in-game list imports are not yet included.
