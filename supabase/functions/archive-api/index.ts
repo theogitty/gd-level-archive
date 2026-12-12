@@ -16,8 +16,18 @@ async function normalizeInput(v:string){
 }
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response(null,{headers:cors});
- if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  const url=new URL(req.url),path=url.pathname.replace(/\/$/,"");
+ if(req.method==="GET"&&path.endsWith("/health")){
+  try{
+   const [pending,uploaded]=await Promise.all([
+    db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending"),
+    db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","uploaded")
+   ]);
+   if(pending.error)throw pending.error;if(uploaded.error)throw uploaded.error;
+   return reply({ok:true,database:"reachable",pending:pending.count||0,uploaded:uploaded.count||0,checkedAt:new Date().toISOString()});
+  }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database health check failed."},503)}
+ }
+ if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  try{
   const raw=await req.text();if(raw.length>8_000_000)return reply({error:"Request is too large."},413);
   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
