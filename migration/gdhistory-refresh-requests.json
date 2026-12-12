@@ -1,0 +1,24 @@
+{
+  "createdAt": "2026-12-12T19:21:01.160Z",
+  "updatedAt": "2026-12-12T19:21:01.160Z",
+  "purpose": "One-time requests to GDHistory's public priority-download queue for pending IDs without currently indexed playable backups.",
+  "delayMs": 2500,
+  "targetCount": 59,
+  "counts": {
+    "queued": 1,
+    "alreadyQueued": 0,
+    "invalid": 0,
+    "errors": 0
+  },
+  "remaining": 58,
+  "stopReason": null,
+  "results": [
+    {
+      "id": "95503148",
+      "title": "Cupe",
+      "author": "ALDTne",
+      "status": "queued",
+      "httpStatus": 200
+    }
+  ]
+}
