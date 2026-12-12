@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { deflateSync, inflateSync, gzipSync, gunzipSync } from "node:zlib";
+const raw="kS38,1,2,3;1,1,2,3,4,5,6,7,8,9,10";
+const description="A test description with café & <tags>";
+const encodedLevel=deflateSync(Buffer.from(raw,"utf8")).toString("base64").replace(/\\+/g,"-").replace(/\\//g,"_");
+const decodedLevel=inflateSync(Buffer.from(encodedLevel.replace(/-/g,"+").replace(/_/g,"/"),"base64")).toString("utf8");
+assert.equal(decodedLevel,raw,"Geometry Dash level string must round-trip through deflate/base64url");
+const encodedDescription=Buffer.from(description,"utf8").toString("base64");
+assert.equal(Buffer.from(encodedDescription,"base64").toString("utf8"),description,"Description must be UTF-8 base64");
+const escapeXml=value=>String(value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
+const xml='<?xml version="1.0" encoding="UTF-8"?>'+'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'+'<plist version="1.0" gjver="2.0"><dict><key>k1</key><integer>123456</integer><key>k2</key><string>'+escapeXml("Test & Level")+'</string><key>k3</key><string>'+encodedDescription+'</string><key>k4</key><string>'+encodedLevel+'</string></dict></plist>';
+const gdlvl=gzipSync(Buffer.from(xml,"utf8")).toString("base64").replace(/\\+/g,"-").replace(/\\//g,"_");
+const restored=gunzipSync(Buffer.from(gdlvl.replace(/-/g,"+").replace(/_/g,"/"),"base64")).toString("utf8");
+assert.equal(restored,xml,"Archive .gdlvl envelope must round-trip to plist XML");
+assert.match(restored,/<key>k4<\\/key><string>[^<]+<\\/string>/,"Plist must contain the compressed level string");
+console.log("Synthetic .gdlvl format test passed: raw level data, description encoding, plist XML, and gzip/base64url envelope all round-trip.");
