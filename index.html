@@ -77,7 +77,7 @@ function normalizeProfileLevels(data,profile){
   return {id,name:String(item.name||item.title||""),title:String(item.name||item.title||""),likes:item.disliked?-Math.abs(likes):likes,
    author:String(item.author||item.creator||profile.name),description:String(item.description||""),playerID:String(item.playerID||profile.playerID),
    accountID:String(item.accountID||profile.accountID),difficulty:String(item.difficultyFace||item.difficulty||""),length:String(item.length||""),
-   stars:Number(item.stars||0),gameVersion:String(item.gameVersion||""),uploadDate:String(item.uploadDate||item.uploaded||item.date||item.createdAt||"")};
+   stars:Number(item.stars||0),gameVersion:String(item.gameVersion||""),downloads:Number(item.downloads||0),version:Number(item.version||1),officialSong:Number(item.officialSong||0),customSong:String(item.customSong||"0"),twoPlayer:Boolean(item.twoPlayer),auto:String(item.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(item.verifiedCoins),starsRequested:Number(item.starsRequested||0),epicValue:Number(item.epicValue||0),demonType:Number(item.demonType||0),objects:Number(item.objects||0),timestamp:Number(item.timestamp||0),uploadDate:String(item.uploadDate||item.uploaded||item.date||item.createdAt||"")};
  }).filter(Boolean);
 }
 async function resolveProfile(item){
@@ -112,7 +112,7 @@ async function getLevelMetadata(id){
  const d=await gdbJson("/level/"+encodeURIComponent(id));
  return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),
   author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),
-  difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),
+  difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),
   uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
 }
 async function checkKnown(ids){
@@ -200,7 +200,7 @@ gdexButton.addEventListener("click",async()=>{
     const parsed=parseGdexGmd(await file.text());
     let d={};
     try{const mr=await fetch("https://gdbrowser.com/api/level/"+encodeURIComponent(parsed.id));if(mr.ok){const candidate=await mr.json();if(!candidate.error)d=candidate}}catch{}
-    const metadata={name:parsed.name||d.name||"",author:d.author||d.creator||"",description:d.description||"",playerID:d.playerID||"",accountID:d.accountID||"",difficulty:d.difficultyFace||d.difficulty||"",length:d.length||"",stars:Number(d.stars||0),gameVersion:d.gameVersion||"",uploadDate:d.uploadDate||d.uploaded||d.date||d.createdAt||""};
+    const metadata={name:parsed.name||d.name||"",author:d.author||d.creator||"",description:d.description||"",playerID:d.playerID||"",accountID:d.accountID||"",difficulty:d.difficultyFace||d.difficulty||"",length:d.length||"",stars:Number(d.stars||0),gameVersion:d.gameVersion||"",downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:d.uploadDate||d.uploaded||d.date||d.createdAt||""};
     const likes=Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0);
     const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({id:parsed.id,name:metadata.name,levelData:parsed.levelData,metadata,likes,importSource:parsed.format==="GDShare"?"GDShare .gmd":"GDEX .gmd"})});
     const result=await sent.json();if(!sent.ok)throw Error(result.error||("Import failed with HTTP "+sent.status));
