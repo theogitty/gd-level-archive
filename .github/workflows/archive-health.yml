@@ -45,3 +45,4 @@ jobs:
               console.log("Archive API healthy; pending=" + x.pending + ", uploaded=" + x.uploaded);
             });
           '
+# Trigger a fresh post-import Supabase health check.
