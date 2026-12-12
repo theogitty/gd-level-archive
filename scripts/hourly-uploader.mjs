@@ -1,5 +1,5 @@
 // Hourly Internet Archive uploader. Runs on GitHub Actions (Node 22).
-import { deflateSync, gzipSync } from "node:zlib";
+import { deflateSync, gzipSync, gunzipSync } from "node:zlib";
 const base=process.env.SUPABASE_URL, key=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
 const access=process.env.IA_S3_ACCESS_KEY, secret=process.env.IA_S3_SECRET_KEY;
 if(!base||!key||!access||!secret)throw Error("Missing required repository secrets: SUPABASE_URL, SUPABASE_SECRET_KEY, IA_S3_ACCESS_KEY, IA_S3_SECRET_KEY.");
@@ -64,7 +64,6 @@ async function findExistingArchiveFile(identifier,levelId){
  if(!Array.isArray(m.files)){
   // A real item stub is safe to treat as an empty file list only when it
   // positively identifies this identifier.
-  if(m&&m.metadata&&String(m.metadata.identifier||"")===identifier&&!m.error)return null;
   const keys=m&&typeof m==="object"?Object.keys(m).slice(0,12).join(", "):typeof m;
   throw Error("Internet Archive metadata response was not a verifiable file listing (HTTP "+r.status+", keys: "+keys+"). Refusing to upload until checked.");
  }
@@ -72,7 +71,33 @@ async function findExistingArchiveFile(identifier,levelId){
  const prior=m.files.find(f=>f&&typeof f.name==="string"&&(f.name.endsWith(suffix)||f.name===String(levelId)+".gdlvl"));
  return prior?.name||null;
 }
-const now=Date.now(),forcedSlot=Number(process.env.FORCE_UPLOAD_SLOT||0),isForced=Number.isSafeInteger(forcedSlot)&&forcedSlot>0,slot=isForced?forcedSlot:Math.floor(now/3600000);
+async function verifyArchiveFile(identifier,filename,expectedContent){
+ const url="https://archive.org/download/"+encodeURIComponent(identifier)+"/"+encodeURIComponent(filename);
+ const expected=Buffer.from(expectedContent,"utf8");
+ let lastError=null;
+ for(let attempt=0;attempt<4;attempt++){
+  try{
+   const response=await fetch(url,{headers:{accept:"application/octet-stream"},redirect:"follow",cache:"no-store",signal:AbortSignal.timeout(20000)});
+   if(response.ok){
+    const actual=Buffer.from(await response.arrayBuffer());
+    if(!actual.equals(expected)){
+     const error=new Error("Internet Archive file content does not match the exact uploaded bytes; refusing to mark this level archived.");
+     error.permanent=true;
+     throw error;
+    }
+    console.log("Verified exact archived file bytes for "+identifier+"/"+filename+".");
+    return;
+   }
+   lastError=new Error("Internet Archive download verification returned HTTP "+response.status+".");
+  }catch(error){
+   if(error?.permanent)throw error;
+   lastError=error;
+  }
+  if(attempt<3)await new Promise(resolve=>setTimeout(resolve,2000*Math.pow(2,attempt)));
+ }
+ throw Error("Could not verify the archived file contents for "+identifier+"/"+filename+": "+String(lastError?.message||lastError||"unknown verification error"));
+}
+const now=Date.now(),runDeadline=now+17*60*1000,minRowBudgetMs=8*60*1000,forcedSlot=Number(process.env.FORCE_UPLOAD_SLOT||0),isForced=Number.isSafeInteger(forcedSlot)&&forcedSlot>0,slot=isForced?forcedSlot:Math.floor(now/3600000);
 if(isForced){
  const claimed=await rest("hourly_runs?hour_slot=eq."+slot+"&outcome=eq.manual%3Arequested",{method:"PATCH",headers:{"prefer":"return=representation"},body:JSON.stringify({outcome:"manual:running"})});
  if(!claimed?.length){console.log("Manual upload reservation is missing or already claimed.");process.exit(0)}
@@ -93,25 +118,26 @@ try{
  const selected=pending.filter(x=>isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)||Number(b.likes||0)-Number(a.likes||0)||Number(a.submitted_at||0)-Number(b.submitted_at||0)||String(a.level_id).localeCompare(String(b.level_id))).slice(0,15);
  if(!selected.length){await finish("empty");console.log("No eligible pending level with imported full data is waiting.");process.exit(0)}
  const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
- const lr=await fetch(limitUrl);const ld=await lr.json();if(!lr.ok||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit or rationing; no upload attempted.");process.exit(0)}
- // Fetch playable strings only for the selected 15 rows. The metadata query above
- // stays small and index-backed; individual primary-key reads avoid one huge
- // response containing every level string in the queue.
- for(const row of selected){
-  const levelUrl="levels?select=level_data&level_id=eq."+encodeURIComponent(row.level_id)+"&status=eq.pending&level_data=not.is.null&limit=1";
-  const levelRows=await rest(levelUrl);
-  if(!Array.isArray(levelRows)||levelRows.length!==1||typeof levelRows[0].level_data!=="string"||levelRows[0].level_data.length<10){
-   throw Error("Playable data for selected level "+row.level_id+" was not available during the individual fetch; aborting this batch safely.");
+ const lr=await fetch(limitUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)});const limitText=await lr.text();let ld;try{ld=JSON.parse(limitText)}catch{throw Error("Internet Archive check_limit returned invalid JSON; refusing to upload.")}if(!lr.ok||!ld||typeof ld!=="object"||!Object.hasOwn(ld,"over_limit")||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit, rationing, or the limit response is not verifiable; no upload attempted.");process.exit(0)}
+ // Fetch and process each selected payload inside its own item-level error boundary.
+ // A disappearing or unreadable row must not abort the rest of the batch.
+ let uploaded=0,failed=0,deferredForBudget=0;
+ for(let index=0;index<selected.length;index++){
+  const row=selected[index];
+  if(Date.now()+minRowBudgetMs>runDeadline){
+   deferredForBudget=selected.length-index;
+   console.warn("Stopping before the run deadline; deferred "+deferredForBudget+" level(s) safely to a later run.");
+   break;
   }
-  row.level_data=levelRows[0].level_data;
-  await new Promise(resolve=>setTimeout(resolve,150));
- }
- let uploaded=0,failed=0;
- for(const row of selected){
   const id=String(row.level_id),identifier="gd-level-archive-"+id;
   try{
-   const prior=await findExistingArchiveFile(identifier,id);
-   if(prior){await patch(id,{status:"uploaded",archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null});continue}
+   const levelUrl="levels?select=level_data&level_id=eq."+encodeURIComponent(id)+"&status=eq.pending&level_data=not.is.null&limit=1";
+   const levelRows=await rest(levelUrl);
+   if(!Array.isArray(levelRows)||levelRows.length!==1||typeof levelRows[0].level_data!=="string"||levelRows[0].level_data.length<10){
+    throw Error("Playable data for this level was not available during its individual fetch.");
+   }
+   row.level_data=levelRows[0].level_data;
+   await new Promise(resolve=>setTimeout(resolve,150));
    const meta=typeof row.metadata_json==="string"?JSON.parse(row.metadata_json):row.metadata_json||{};
    let fields={};
    if(typeof row.level_data==="string"&&row.level_data.length>10){
@@ -141,12 +167,25 @@ try{
    const levelDifficulty=difficultyMap[difficultyNumerator]??textDifficulty[String(meta.difficulty||"").toLowerCase()]??0;
    const entries=[["k1",fields["1"],1],["k2",title],["k3",fields["3"]||""],["k4",fields["4"]],["k5",String(meta.author||"").slice(0,200)],["k6",fields["6"]||meta.playerID||0,1],["k7",isDemon?6:levelDifficulty,1],["k8",fields["12"],1],["k11",fields["10"],1],["k13",true,2],["k14",false,2],["k15",true,2],["k16",fields["5"],1],["k17",fields["13"],1],["k21",2,1],["k22",fields["14"]!==undefined?fields["14"]:(row.likes||0),1],["k23",Number(fields["15"]||0),1],["k25",isDemon,2],["k26",fields["18"],1],["k27",fields["19"],1],["k33",Number(fields["25"]||0)===1,2],["k42",fields["30"],1],["k43",Number(fields["31"]||0)===1,2],["k45",fields["35"],1],["k48",fields["45"],1],["k50",51,1],["k60",meta.accountID||0,1],["k64",fields["37"],1],["k65",Number(fields["38"]||0)===1,2],["k66",fields["39"],1],["k72",Number(fields["40"]||0)===1,2],["k75",fields["42"],1],["k76",fields["43"],1],["k80",fields["46"],1],["k81",fields["47"],1],["k104",fields["52"]||""],["k105",fields["53"]||""],["k95",fields["57"],1]];
    const plist='<?xml version="1.0" encoding="UTF-8"?>'+'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'+'<plist version="1.0" gjver="2.0"><dict>'+entries.map(([k,v,t])=>'<key>'+k+'</key>'+(t===1?'<integer>'+Math.trunc(Number(v)||0)+'</integer>':t===2?(v?'<true/>':'<false/>'):'<string>'+xmlEscape(v)+'</string>')).join("")+'</dict></plist>';
-   const bytes=gzipSync(Buffer.from(plist,"utf8"),{level:9});const file=bytes.toString("base64").replace(/\+/g,"-").replace(/\//g,"_");
+   const bytes=gzipSync(Buffer.from(plist,"utf8"),{level:9});
+   if(!gunzipSync(bytes).equals(Buffer.from(plist,"utf8")))throw Error("Local gzip round-trip validation failed; refusing to upload.");
+   const file=bytes.toString("base64").replace(/\+/g,"-").replace(/\//g,"_");
    const safe=title.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-zA-Z0-9._ -]/g,"").trim().replace(/\s+/g,"-").slice(0,100)||"Geometry-Dash-Level",filename=safe+"-"+id+".gdlvl";
+   // Existing files are only reconciled after an exact byte-for-byte comparison.
+   const prior=await findExistingArchiveFile(identifier,id);
+   if(prior){
+    await verifyArchiveFile(identifier,prior,file);
+    await patch(id,{status:"uploaded",title,archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null});
+    uploaded++;
+    continue;
+   }
    await uploadToArchive(identifier,filename,file,title,[creator,id,difficultyLabel,date].join(" - "));
-   await patch(id,{status:"uploaded",title,archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null,level_data:null});uploaded++;
+   await verifyArchiveFile(identifier,filename,file);
+   // Keep the canonical source payload in Supabase; Internet Archive is a
+   // preserved replica, not a reason to destroy GDLA's source copy.
+   await patch(id,{status:"uploaded",title,archive_identifier:identifier,archive_url:"https://archive.org/details/"+identifier,archived_at:Date.now(),last_checked_at:Date.now(),last_error:null});uploaded++;
   }catch(e){failed++;await patch(id,{last_error:String(e?.message||e).slice(0,900),last_checked_at:Date.now()});console.error("Level "+id+":",e?.message||e)}
  }
- await finish("uploaded:"+uploaded+";failed:"+failed);
+ await finish("uploaded:"+uploaded+";failed:"+failed+";deferred:"+deferredForBudget);
 }catch(e){await finish("failed:"+String(e?.message||e).slice(0,500));throw e}
 async function finish(outcome){const finalOutcome=isForced?"manual:complete:"+outcome:outcome;await rest("hourly_runs?hour_slot=eq."+slot,{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify({finished_at:Date.now(),outcome:finalOutcome})})}
