@@ -42,8 +42,10 @@ try{
   pending.push(...page);if(page.length<1000)break;
  }
  const count=pending.length, cooldown=Math.max(6,Math.ceil(count/15)+2),cutoff=Date.now()-cooldown*3600000;
- const selected=pending.filter(x=>!x.last_checked_at||Number(x.last_checked_at)<=cutoff).sort((a,b)=>Number(Boolean(b.level_data))-Number(Boolean(a.level_data))).slice(0,15);
- if(!selected.length){await finish("empty");process.exit(0)}
+ // Do not repeatedly hit Boomlings while its API is returning HTTP 403. Only
+ // process rows that already contain full level data from an approved import.
+ const selected=pending.filter(x=>typeof x.level_data==="string"&&x.level_data.length>0&&(!x.last_checked_at||Number(x.last_checked_at)<=cutoff)).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)).slice(0,15);
+ if(!selected.length){const waiting=pending.filter(x=>typeof x.level_data!=="string"||!x.level_data.length).length;await finish(waiting?"waiting_for_full_level_data:"+waiting:"empty");console.log(waiting?"No pending level contains imported full data; waiting without contacting Boomlings.":"No eligible imported level data is waiting.");process.exit(0)}
  const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
  const lr=await fetch(limitUrl);const ld=await lr.json();if(!lr.ok||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit or rationing; no upload attempted.");process.exit(0)}
  let uploaded=0,failed=0;
