@@ -1,6 +1,6 @@
 // Public intake API for GD Level Archive. Deploy as Supabase Edge Function "archive-api".
 import { createClient } from "npm:@supabase/supabase-js@2";
-const cors={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, x-client-info, apikey, content-type","access-control-allow-methods":"GET, POST, OPTIONS","content-type":"application/json; charset=utf-8","cache-control":"no-store"};
+const cors={"access-control-allow-origin":"*","access-control-allow-headers":"authorization, x-client-info, apikey, content-type, x-archive-admin-token","access-control-allow-methods":"GET, POST, OPTIONS","content-type":"application/json; charset=utf-8","cache-control":"no-store"};
 const reply=(data:any,status=200)=>new Response(JSON.stringify(data),{status,headers:cors});
 const supabaseUrl=Deno.env.get("SUPABASE_URL")!;
 const secretKeys=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}");
@@ -30,6 +30,13 @@ Deno.serve(async(req)=>{
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  if(path.endsWith("/force-upload")){
   if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+  const adminSecret=Deno.env.get("MANUAL_UPLOAD_SECRET");
+  if(!adminSecret)return reply({error:"Manual upload authentication is not configured. Add MANUAL_UPLOAD_SECRET to Supabase function secrets."},503);
+  const supplied=req.headers.get("x-archive-admin-token")||"";
+  const expectedBytes=new TextEncoder().encode(adminSecret),suppliedBytes=new TextEncoder().encode(supplied);
+  let mismatch=expectedBytes.length^suppliedBytes.length;
+  for(let i=0;i<Math.max(expectedBytes.length,suppliedBytes.length);i++)mismatch|=(expectedBytes[i%Math.max(1,expectedBytes.length)]||0)^(suppliedBytes[i%Math.max(1,suppliedBytes.length)]||0);
+  if(!supplied||mismatch!==0)return reply({error:"Owner authentication failed. Enter the correct manual-upload passphrase."},401);
   const token=Deno.env.get("GITHUB_DISPATCH_TOKEN");
   if(!token)return reply({error:"Manual upload is not configured yet. Add the GitHub dispatch token to Supabase function secrets."},503);
   const now=Date.now();
