@@ -1,0 +1,21 @@
+name: Probe full Geometry Dash dataset filter
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/probe-main-dataset-filter.mjs"
+      - ".github/workflows/probe-main-dataset-filter.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Probe public full-data filter for four known IDs
+        run: node scripts/probe-main-dataset-filter.mjs
