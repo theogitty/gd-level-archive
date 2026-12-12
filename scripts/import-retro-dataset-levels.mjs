@@ -40,7 +40,7 @@ for (let attempt = 0; attempt < 5; attempt++) {
   try {
     const response = await fetch(query, {
       headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(120000),
     });
     const body = await response.text();
     if (!response.ok) throw new Error("Hugging Face filter HTTP " + response.status + ": " + body.slice(0, 400));
@@ -49,8 +49,13 @@ for (let attempt = 0; attempt < 5; attempt++) {
     break;
   } catch (error) {
     lastError = error;
-    if (!String(error).includes("HTTP 503") || attempt === 4) throw error;
-    await new Promise((resolve) => setTimeout(resolve, 15000 * (attempt + 1)));
+    const transient = String(error).includes("TimeoutError") ||
+      /HTTP (429|500|502|503|504)/.test(String(error)) ||
+      /fetch failed|ECONNRESET|UND_ERR/.test(String(error));
+    if (!transient || attempt === 4) throw error;
+    const wait = 10000 * (attempt + 1);
+    console.log("Dataset provider transient error on attempt " + (attempt + 1) + "; retrying in " + (wait / 1000) + " seconds.");
+    await new Promise((resolve) => setTimeout(resolve, wait));
   }
 }
 if (!dataset) throw lastError || new Error("The dataset query returned no result.");
