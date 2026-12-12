@@ -9,11 +9,12 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 - The archive website is online.
 - The database is connected.
 - The original Cloudflare archive has not been changed.
-- The original migration contained 561 level records. The latest read-only audit on 12 December 2026 reported **560 pending** and **1 uploaded**.
-- Of those 560 pending rows, **363 already contain full playable data** and **197 still need it**.
+- The original migration contained 561 level records. The latest read-only audit on 12 December 2026 at 19:41 UTC reported **554 pending** and **7 uploaded**.
+- Of those 554 pending rows, **357 already contain full playable data** and **197 still need it**.
 - GDHistory's public index currently has **138 downloadable playable backups** for pending levels that still need data. The live catalogue is refreshed automatically every six hours.
 - The other **59 currently unmatched pending IDs** were all accepted by GDHistory's public priority-download queue on 12 December 2026 at 19:23 UTC. This means GDHistory accepted the requests; it does **not** yet prove that its downloader has retrieved the level strings or published downloadable backups. The next catalogue refreshes will detect any records that become available.
 - The Seven Seas (ID `77240636`) was imported successfully and its `.gdlvl` file was confirmed on Internet Archive: [open archive item](https://archive.org/details/gd-level-archive-77240636).
+- Six more items were archive-confirmed in a later uploader batch: [Trip](https://archive.org/details/gd-level-archive-55089784), [Fire Temple](https://archive.org/details/gd-level-archive-2842129), [Double Triple Trial](https://archive.org/details/gd-level-archive-28420508), [Desert Temple](https://archive.org/details/gd-level-archive-14880818), [Lava Temple](https://archive.org/details/gd-level-archive-4727649), and [Forest Temple](https://archive.org/details/gd-level-archive-11402965). The uploader batch was still running during the 19:41 UTC audit, so the final batch count may be higher.
 - Direct Boomlings downloads from the archive's GitHub runner still return HTTP 403. GDHistory's separate downloader is being asked to retrieve the outstanding IDs through its own public queue.
 
 Website: https://theogitty.github.io/gd-level-archive/
