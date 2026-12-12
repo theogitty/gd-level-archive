@@ -1,7 +1,8 @@
 name: Hourly Internet Archive uploader
 on:
   schedule:
-    - cron: "0 * * * *"
+    # Run away from the top of the hour to reduce GitHub schedule congestion.
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       force_slot:
