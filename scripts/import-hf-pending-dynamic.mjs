@@ -76,7 +76,7 @@ function decodeXmlEntities(value) {
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&")
-    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Number.parseInt(n, 16)));
 }
 
@@ -84,7 +84,7 @@ function parsePlistXml(xml) {
   if (typeof xml !== "string" || xml.length > 20 * 1024 * 1024) {
     throw new Error("GMD plist XML is missing or exceeds the 20 MB safety limit.");
   }
-  const tokens = xml.match(/<!--[\\s\\S]*?-->|<\\?[\\s\\S]*?\\?>|<!DOCTYPE[\\s\\S]*?>|<[^>]+>|[^<]+/g) || [];
+  const tokens = xml.match(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!DOCTYPE[\s\S]*?>|<[^>]+>|[^<]+/g) || [];
   let index = 0;
 
   function nextMeaningful() {
@@ -105,7 +105,7 @@ function parsePlistXml(xml) {
 
   function readScalar(expectedTag) {
     const open = nextMeaningful();
-    const match = open.match(/^<([A-Za-z]+)(?:\\s[^>]*)?>$/);
+    const match = open.match(/^<([A-Za-z]+)(?:\s[^>]*)?>$/);
     if (!match || match[1] !== expectedTag) {
       throw new Error("Expected plist <" + expectedTag + "> but found " + open.slice(0, 80) + ".");
     }
@@ -145,7 +145,7 @@ function parsePlistXml(xml) {
     }
     if (open === "<true/>" || open === "<true />") return true;
     if (open === "<false/>" || open === "<false />") return false;
-    const match = open.match(/^<([A-Za-z]+)(?:\\s[^>]*)?>$/);
+    const match = open.match(/^<([A-Za-z]+)(?:\s[^>]*)?>$/);
     if (!match) throw new Error("Unexpected plist token: " + open.slice(0, 80));
     const tag = match[1];
     if (!["string", "integer", "real", "date", "data", "key"].includes(tag)) {
@@ -165,7 +165,7 @@ function parsePlistXml(xml) {
 
   while (index < tokens.length) {
     const token = nextMeaningful();
-    if (token === "<plist>" || /^<plist\\s/.test(token)) continue;
+    if (token === "<plist>" || /^<plist\s/.test(token)) continue;
     if (token === "</plist>") break;
     index--;
     return parseValue();
