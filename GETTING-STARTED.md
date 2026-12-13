@@ -50,12 +50,12 @@ node scripts/probe-boomlings-access.mjs 128
 Only after the result is `playable-level-data-verified` and the updated acquisition API is deployed, run:
 
 ```sh
-node scripts/local-boomlings-fetch.mjs --max 100
+node scripts/local-boomlings-fetch.mjs --watch
 ```
 
-The fetcher asks for the existing GDLA owner passphrase with hidden terminal input. Do not paste it into this chat or save it in the repository. It makes sequential requests with a five-second delay (about 12 per minute), does not request a download-count increment, validates the returned ID, gzip data and Boomlings hash1, and imports only levels that are still pending and still have no playable data.
+The fetcher asks for the existing GDLA owner passphrase with hidden terminal input. Do not paste it into this chat or save it in the repository. In continuous mode it checks the missing-data queue, makes sequential requests with a five-second delay (about 12 per minute), and checks again every 15 minutes when the queue is empty. Keep the terminal open and the laptop awake while you want it to continue; press Ctrl+C to stop. For a one-time batch instead, use `node scripts/local-boomlings-fetch.mjs --max 100`.
 
-The worker stops immediately on Cloudflare 1005, HTTP 403, rate limiting, unexpected responses or import errors. It does not rotate IPs or attempt to work around a network restriction. Successful imports remain pending until the existing hourly Internet Archive uploader verifies the archived file.
+The worker does not request a download-count increment. It validates the returned ID, gzip data and Boomlings hash1, and imports only levels that are still pending and still have no playable data. It stops immediately on Cloudflare 1005, HTTP 403, rate limiting, unexpected responses or import errors. It does not rotate IPs or attempt to work around a network restriction. Successful imports remain pending until the existing hourly Internet Archive uploader verifies the archived file.
 
 ## Public GMD backups (no Geometry Dash install needed)
 

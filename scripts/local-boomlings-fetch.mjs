@@ -229,26 +229,17 @@ function selfTest() {
   console.log("SELF-TEST PASSED: response parsing, gzip decode, ID matching, hash1 validation and stop conditions.");
 }
 
-async function main() {
-  const argv = process.argv.slice(2);
-  if (argv.includes("--self-test")) return selfTest();
-  const maxLevels = parseMax(argv);
-  const token = await promptHiddenSecret();
-  if (!token) throw new Error("An owner passphrase is required.");
-
-  // Authenticate and inspect the missing-data queue before contacting Boomlings.
-  const initial = await getQueue(token);
-  if (!Array.isArray(initial.items)) throw new Error("Archive API did not return an acquisition queue.");
-  if (!initial.items.length) {
-    console.log("No eligible pending levels currently need playable data.");
-    return;
+function parsePollMinutes(argv) {
+  const index = argv.indexOf("--poll-minutes");
+  if (index === -1) return 15;
+  const value = Number(argv[index + 1]);
+  if (!Number.isSafeInteger(value) || value < 1 || value > 360) {
+    throw new Error("--poll-minutes must be an integer from 1 to 360.");
   }
+  return value;
+}
 
-  console.log("Eligible missing-data levels:", initial.eligibleCount ?? initial.items.length);
-  console.log("Maximum this session:", maxLevels);
-  console.log("Requests will be sequential, at least 5 seconds apart (about 12 per minute).");
-  console.log("No player account credentials or download-count increment are used.");
-
+async function processBatch(token, maxLevels, initialQueue) {
   let acquired = 0;
   let unavailable = 0;
   let errors = 0;
@@ -256,7 +247,7 @@ async function main() {
   let stopReason = null;
 
   while (requests < maxLevels) {
-    const queue = requests === 0 ? initial : await getQueue(token);
+    const queue = requests === 0 ? initialQueue : await getQueue(token);
     const item = queue.items?.[0];
     if (!item) break;
     const id = String(item.level_id);
@@ -288,7 +279,7 @@ async function main() {
       console.log("UNAVAILABLE " + id + ": " + result.reason + " (skipped for the retry cooldown)");
     } else if (result.kind === "playable") {
       try {
-        const saved = await savePlayableLevel(token, item, result);
+        await savePlayableLevel(token, item, result);
         acquired++;
         console.log("IMPORTED " + id + " " + String(item.title || "") + " (" + result.decodedBytes + " playable bytes)");
       } catch (error) {
@@ -305,14 +296,57 @@ async function main() {
     if (requests < maxLevels) await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
   }
 
+  const summary = { requests, acquired, unavailable, errors, stopReason };
   console.log("SUMMARY " + JSON.stringify({
-    requests,
-    acquired,
-    unavailable,
-    errors,
-    stopReason,
+    ...summary,
     note: "Imported level data remains pending until the existing hourly Internet Archive uploader verifies and archives it.",
   }));
+  return summary;
 }
 
+async function main() {
+  const argv = process.argv.slice(2);
+  if (argv.includes("--self-test")) return selfTest();
+  const maxLevels = parseMax(argv);
+  const watch = argv.includes("--watch");
+  const pollMinutes = parsePollMinutes(argv);
+  const token = await promptHiddenSecret();
+  if (!token) throw new Error("An owner passphrase is required.");
+
+  console.log("Requests will be sequential, at least 5 seconds apart (about 12 per minute).");
+  console.log("No player account credentials or download-count increment are used.");
+  if (watch) {
+    console.log("Continuous mode is enabled. The worker will poll for new missing-data rows every " +
+      pollMinutes + " minute(s) when the queue is empty.");
+    console.log("Keep this terminal open and the laptop awake while you want acquisition to continue.");
+    console.log("Press Ctrl+C to stop.");
+  }
+
+  while (true) {
+    const initial = await getQueue(token);
+    if (!Array.isArray(initial.items)) throw new Error("Archive API did not return an acquisition queue.");
+    if (!initial.items.length) {
+      if (!watch) {
+        console.log("No eligible pending levels currently need playable data.");
+        return;
+      }
+      console.log("No eligible pending levels right now. Checking again in " + pollMinutes + " minute(s).");
+      await new Promise((resolve) => setTimeout(resolve, pollMinutes * 60_000));
+      continue;
+    }
+
+    console.log("Eligible missing-data levels:", initial.eligibleCount ?? initial.items.length);
+    console.log("Maximum this batch:", maxLevels);
+    const summary = await processBatch(token, maxLevels, initial);
+    if (summary.stopReason) {
+      console.error("Acquisition stopped: " + summary.stopReason);
+      break;
+    }
+    if (!watch) break;
+    if (summary.requests >= maxLevels) {
+      console.log("Batch limit reached; checking for more eligible rows.");
+      await new Promise((resolve) => setTimeout(resolve, 15_000));
+    }
+  }
+}
 await main();
