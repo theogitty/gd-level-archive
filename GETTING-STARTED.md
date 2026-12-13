@@ -52,7 +52,7 @@ First, follow the laptop steps below and run:
 node scripts/probe-boomlings-access.mjs 128
 ```
 
-Only after the result is `playable-level-data-verified` and the updated acquisition API is deployed, run:
+Only after the result is `playable-level-data-verified`, run the continuous worker. The owner-protected Supabase acquisition API and its large-payload import function are already deployed:
 
 ```sh
 node scripts/local-boomlings-fetch.mjs --watch
@@ -76,7 +76,7 @@ This discovers levels exposed by the public catalogue categories and their pages
 
 ## Public GMD backups (no Geometry Dash install needed)
 
-A public Hugging Face dataset contains full `.gmd` exports for eight levels that match IDs in this archive queue. These are separate from your local save, so you can download and import them without your laptop or Geometry Dash installed.
+The MIT-licensed [moferryt/gd_prompt_to_level](https://huggingface.co/datasets/moferryt/gd_prompt_to_level) collection contains full `.gmd` exports for eight specific levels that match archive IDs. The daily recovery workflow checks these files automatically whenever one of those exact IDs is still pending without playable data. The manual download/import steps below remain available as a fallback; these backups are separate from your local save and do not require Geometry Dash.
 
 Download these files:
 
