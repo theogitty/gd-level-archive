@@ -64,11 +64,11 @@ function parsePairs(section, separator = ":") {
 
 function parseCatalogueResponse(responseText, httpStatus, sort) {
   const text = String(responseText ?? "");
-  if (httpStatus === 403 && /error code:\\s*1005|error\\s*1005/i.test(text)) {
+  if (httpStatus === 403 && /error code:\s*1005|error\s*1005/i.test(text)) {
     return { kind: "blocked", reason: "Cloudflare ASN error 1005" };
   }
   if (httpStatus === 403) return { kind: "blocked", reason: "HTTP 403 from the catalogue endpoint" };
-  if (httpStatus === 429 || /error code:\\s*1015|error\\s*1015/i.test(text)) {
+  if (httpStatus === 429 || /error code:\s*1015|error\s*1015/i.test(text)) {
     return { kind: "rate-limited", reason: "Catalogue rate limit response" };
   }
   if (httpStatus < 200 || httpStatus >= 300) {
@@ -82,7 +82,7 @@ function parseCatalogueResponse(responseText, httpStatus, sort) {
   for (const item of (sections[1] || "").split("|")) {
     if (!item) continue;
     const fields = item.split(":");
-    if (/^\\d+$/.test(fields[0] || "") && fields[1]) creators.set(String(fields[0]), fields[1]);
+    if (/^\d+$/.test(fields[0] || "") && fields[1]) creators.set(String(fields[0]), fields[1]);
   }
 
   const difficultyNames = { 10: "Easy", 20: "Normal", 30: "Hard", 40: "Harder", 50: "Insane" };
@@ -93,7 +93,7 @@ function parseCatalogueResponse(responseText, httpStatus, sort) {
     if (!item) continue;
     const fields = parsePairs(item);
     const id = String(fields[1] ?? "");
-    if (!/^\\d{1,12}$/.test(id)) continue;
+    if (!/^\d{1,12}$/.test(id)) continue;
     const playerId = String(fields[6] ?? "");
     const isDemon = String(fields[17] ?? "0") === "1";
     const demonDifficulty = Number(fields[43] ?? 0);
@@ -172,7 +172,7 @@ async function readDiscoveryState() {
 }
 
 async function writeDiscoveryState(state) {
-  await writeFile(DISCOVERY_STATE_PATH, JSON.stringify(state, null, 2) + "\\n", "utf8");
+  await writeFile(DISCOVERY_STATE_PATH, JSON.stringify(state, null, 2) + "\n", "utf8");
 }
 
 function nextCataloguePage(sort, progress, result, currentPage) {
