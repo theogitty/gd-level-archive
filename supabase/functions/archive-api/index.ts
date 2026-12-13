@@ -27,6 +27,55 @@ Deno.serve(async(req)=>{
    return reply({ok:true,database:"reachable",pending:pending.count||0,uploaded:uploaded.count||0,checkedAt:new Date().toISOString()});
   }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database health check failed."},503)}
  }
+ if(req.method==="GET"&&path.endsWith("/levels/manual-pending")){
+  try{
+   // The legacy direct-ID submissions were entered before intake-method
+   // tracking existed. The remaining historical rows were creator-profile
+   // batches returned in likes order and are deliberately excluded.
+   const legacyManualIds=["152321587","152364920","152768648","153163023","153463543","153529137","153578988","153582693","153651685","153681350","153686756"];
+   const fields="level_id,title,likes,submitted_at,last_checked_at,last_error,metadata_json";
+   const [legacy,tagged]=await Promise.all([
+    db.from("levels").select(fields).eq("status","pending").in("level_id",legacyManualIds),
+    db.from("levels").select(fields).eq("status","pending").contains("metadata_json",{submissionMethod:"manual-id"})
+   ]);
+   if(legacy.error)throw legacy.error;if(tagged.error)throw tagged.error;
+   const byId=new Map();
+   for(const row of [...(legacy.data||[]),...(tagged.data||[])])byId.set(String(row.level_id),row);
+   const rows=[...byId.values()];
+   const ids=rows.map(row=>String(row.level_id));
+   const readyIds=new Set();
+   for(let i=0;i<ids.length;i+=100){
+    const {data,error}=await db.from("levels").select("level_id").eq("status","pending").not("level_data","is",null).in("level_id",ids.slice(i,i+100));
+    if(error)throw error;
+    for(const row of data||[])readyIds.add(String(row.level_id));
+   }
+   const now=Date.now();
+   const output=rows.map(row=>{
+    const id=String(row.level_id),meta=row.metadata_json&&typeof row.metadata_json==="object"?row.metadata_json:{};
+    const hasPlayableData=readyIds.has(id),lastError=String(row.last_error||"").trim();
+    let blocker;
+    if(!hasPlayableData){
+     blocker="Missing playable level data.";
+     if(lastError){
+      if(/HTTP 403|error code:\\s*1005|1005/i.test(lastError))blocker+=" Earlier Boomlings download attempt was refused (HTTP 403); a permitted data source is still needed.";
+      else blocker+=" Previous source attempt: "+lastError.slice(0,240);
+     }
+    }else if(lastError){
+     blocker="Previous upload attempt failed: "+lastError.slice(0,300);
+    }else{
+     const checked=Number(row.last_checked_at||0),retryAt=checked+6*60*60*1000;
+     blocker=checked&&retryAt>now
+      ?"Upload retry cooldown until "+new Date(retryAt).toISOString()+"."
+      :"Playable data is available; waiting for the next uploader run.";
+    }
+    return {
+     id,title:String(row.title||meta.name||"Untitled level"),author:String(meta.author||"Unknown creator"),
+     likes:Number(row.likes||0),submittedAt:Number(row.submitted_at||0),hasPlayableData,blocker
+    };
+   }).sort((a,b)=>a.submittedAt-b.submittedAt||a.id.localeCompare(b.id));
+   return reply({ok:true,generatedAt:new Date(now).toISOString(),count:output.length,rows:output});
+  }catch(e){console.error("manual pending worksheet",e);return reply({ok:false,error:"Could not build the manual-pending worksheet: "+String(e?.message||e).slice(0,240)},503)}
+ }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  if(path.endsWith("/force-upload")){
   if(req.method!=="POST")return reply({error:"Method not allowed."},405);
@@ -57,7 +106,7 @@ Deno.serve(async(req)=>{
    console.error("GitHub workflow dispatch failed",dispatch.status,detail);
    return reply({error:"GitHub rejected the workflow dispatch (HTTP "+dispatch.status+"): "+detail},502);
   }
-  return reply({accepted:true,message:"Manual upload check queued. It will still respect Internet Archive upload limits and the 15-level run limit.",requestedAt:new Date(now).toISOString()});
+  return reply({accepted:true,message:"Manual upload check queued. It will process as many eligible levels as the runtime safety window and Internet Archive limits allow.",requestedAt:new Date(now).toISOString()});
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  try{
@@ -131,7 +180,7 @@ Deno.serve(async(req)=>{
    for(const input of body.levels){if(!input||typeof input!=="object")continue;let d:any=input;if(!/^[0-9]{1,12}$/.test(String(d.id||"")))continue;
     const id=String(d.id);if(seen.has(id))continue;seen.add(id);
     const likes=Number(d.likes||0);if(!Number.isFinite(likes))return reply({error:"Invalid like count for level "+id+"."},400);
-    const meta={name:String(d.name||d.title||"").slice(0,500),author:String(d.author||"").slice(0,200),description:String(d.description||"").slice(0,4000),playerID:String(d.playerID||"").slice(0,32),accountID:String(d.accountID||"").slice(0,32),difficulty:String(d.difficulty||"").slice(0,40),length:String(d.length||"").slice(0,20),stars:Number.isFinite(Number(d.stars))?Number(d.stars):0,gameVersion:String(d.gameVersion||"").slice(0,20),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:Boolean(d.auto)||String(d.difficulty||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),coins:Number(d.coins||0),editorTime:Number(d.editorTime||0),totalEditorTime:Number(d.totalEditorTime||0),songIDs:String(d.songIDs||"").slice(0,1000),sfxIDs:String(d.sfxIDs||"").slice(0,1000),uploadDate:String(d.uploadDate||"").slice(0,100)};
+    const meta={name:String(d.name||d.title||"").slice(0,500),author:String(d.author||"").slice(0,200),description:String(d.description||"").slice(0,4000),playerID:String(d.playerID||"").slice(0,32),accountID:String(d.accountID||"").slice(0,32),difficulty:String(d.difficulty||"").slice(0,40),length:String(d.length||"").slice(0,20),stars:Number.isFinite(Number(d.stars))?Number(d.stars):0,gameVersion:String(d.gameVersion||"").slice(0,20),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:Boolean(d.auto)||String(d.difficulty||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),coins:Number(d.coins||0),editorTime:Number(d.editorTime||0),totalEditorTime:Number(d.totalEditorTime||0),songIDs:String(d.songIDs||"").slice(0,1000),sfxIDs:String(d.sfxIDs||"").slice(0,1000),uploadDate:String(d.uploadDate||"").slice(0,100),submissionMethod:d.submissionMethod==="manual-id"?"manual-id":d.submissionMethod==="creator-profile-likes"?"creator-profile-likes":""};
     normalized.push({level_id:id,source_url:"https://gdbrowser.com/"+id,status:"pending",submitted_at:Date.now(),title:meta.name||null,likes:Math.trunc(d.likes<0?-Math.abs(likes):likes),metadata_json:meta});
    }
    if(!normalized.length)return reply({error:"No valid level metadata was supplied."},400);
