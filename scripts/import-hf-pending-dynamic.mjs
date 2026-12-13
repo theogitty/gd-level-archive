@@ -9,13 +9,9 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-if (!SUPABASE_URL || !SUPABASE_KEY) {
-  throw new Error("Missing SUPABASE_URL or SUPABASE_SECRET_KEY.");
-}
-
 const HEADERS = {
-  apikey: SUPABASE_KEY,
-  ...(SUPABASE_KEY.startsWith("sb_secret_") ? {} : { authorization: "Bearer " + SUPABASE_KEY }),
+  apikey: SUPABASE_KEY || "",
+  ...(SUPABASE_KEY && !SUPABASE_KEY.startsWith("sb_secret_") ? { authorization: "Bearer " + SUPABASE_KEY } : {}),
   accept: "application/json",
   "content-type": "application/json",
 };
@@ -358,6 +354,9 @@ function selfTest() {
 
 async function main() {
   if (process.argv.includes("--self-test")) return selfTest();
+  if (!SUPABASE_URL || !SUPABASE_KEY) {
+    throw new Error("Missing SUPABASE_URL or SUPABASE_SECRET_KEY.");
+  }
   const queueById = await readPendingMissingData();
   const remainingIds = new Set(queueById.keys());
   if (!remainingIds.size) {
