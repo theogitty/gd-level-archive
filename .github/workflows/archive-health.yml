@@ -117,4 +117,22 @@ jobs:
             fi
           done
           echo "All four local acquisition endpoints correctly require the owner passphrase (HTTP 401 without it)."
+      - name: Verify scoped large-payload import RPC exists and rejects invalid IDs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          rpc_status="$(curl --silent --show-error --output /tmp/gdla-import-rpc-probe.json --write-out '%{http_code}' \
+            -X POST \
+            -H "apikey: $SUPABASE_SECRET_KEY" \
+            -H "content-type: application/json" \
+            --data '{"p_level_id":"invalid","p_level_data":"invalid","p_metadata":{}}' \
+            "${SUPABASE_URL%/}/rest/v1/rpc/gdla_import_verified_level")"
+          if [ "$rpc_status" != "400" ] || ! grep -q "Invalid Geometry Dash level ID" /tmp/gdla-import-rpc-probe.json; then
+            echo "Expected the scoped import RPC to reject an invalid ID with HTTP 400; received HTTP $rpc_status."
+            cat /tmp/gdla-import-rpc-probe.json
+            exit 1
+          fi
+          echo "Scoped 60-second playable-data RPC is installed and validates IDs before updating rows."
 # Trigger a fresh post-import Supabase health check.
