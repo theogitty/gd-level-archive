@@ -57,7 +57,7 @@ Deno.serve(async(req)=>{
     if(!hasPlayableData){
      blocker="Missing playable level data.";
      if(lastError){
-      if(/HTTP 403|error code:\\s*1005|1005/i.test(lastError))blocker+=" Earlier Boomlings download attempt was refused (HTTP 403); a permitted data source is still needed.";
+      if(/HTTP 403|error code:\s*1005|1005/i.test(lastError))blocker+=" Earlier Boomlings download attempt was refused (HTTP 403); a permitted data source is still needed.";
       else blocker+=" Previous source attempt: "+lastError.slice(0,240);
      }
     }else if(lastError){
