@@ -37,6 +37,17 @@ const DATASETS = [
   },
 ];
 const HF_BASE = "https://huggingface.co/datasets/yusp48/geometry-dash-levels/resolve/main/";
+const GMD_DATASET_BASE = "https://huggingface.co/datasets/moferryt/gd_prompt_to_level/resolve/main/";
+const MIT_GMD_BACKUPS = [
+  { id: "77236587", file: "Stereo Madness.gmd" },
+  { id: "77236588", file: "Back on Track.gmd" },
+  { id: "77236592", file: "Polargeist.gmd" },
+  { id: "77236593", file: "Dry Out.gmd" },
+  { id: "77237540", file: "Base After Base.gmd" },
+  { id: "77237542", file: "Cant Let Go.gmd" },
+  { id: "77237545", file: "Jumper.gmd" },
+  { id: "77237548", file: "Cycles.gmd" },
+];
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -56,6 +67,204 @@ function shardForPosition(position, starts) {
     }
   }
   return answer < 0 ? null : starts[answer].shard;
+}
+
+function decodeXmlEntities(value) {
+  return String(value)
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Number.parseInt(n, 16)));
+}
+
+function parsePlistXml(xml) {
+  if (typeof xml !== "string" || xml.length > 20 * 1024 * 1024) {
+    throw new Error("GMD plist XML is missing or exceeds the 20 MB safety limit.");
+  }
+  const tokens = xml.match(/<!--[\\s\\S]*?-->|<\\?[\\s\\S]*?\\?>|<!DOCTYPE[\\s\\S]*?>|<[^>]+>|[^<]+/g) || [];
+  let index = 0;
+
+  function nextMeaningful() {
+    while (index < tokens.length) {
+      const token = tokens[index++];
+      if (token.startsWith("<!--") || token.startsWith("<?") || token.startsWith("<!")) continue;
+      return token;
+    }
+    return "";
+  }
+
+  function peekMeaningful() {
+    const saved = index;
+    const token = nextMeaningful();
+    index = saved;
+    return token;
+  }
+
+  function readScalar(expectedTag) {
+    const open = nextMeaningful();
+    const match = open.match(/^<([A-Za-z]+)(?:\\s[^>]*)?>$/);
+    if (!match || match[1] !== expectedTag) {
+      throw new Error("Expected plist <" + expectedTag + "> but found " + open.slice(0, 80) + ".");
+    }
+    let text = "";
+    while (index < tokens.length) {
+      const token = tokens[index++];
+      if (token === "</" + expectedTag + ">") return decodeXmlEntities(text);
+      if (token.startsWith("<!--") || token.startsWith("<?")) continue;
+      if (token.startsWith("<")) throw new Error("Unexpected nested XML inside plist <" + expectedTag + ">.");
+      text += token;
+    }
+    throw new Error("Unterminated plist <" + expectedTag + ">.");
+  }
+
+  function parseValue() {
+    const open = nextMeaningful();
+    if (!open) throw new Error("Unexpected end of GMD plist.");
+    if (open === "<dict>") {
+      const object = {};
+      while (peekMeaningful() !== "</dict>") {
+        if (!peekMeaningful()) throw new Error("Unterminated plist dictionary.");
+        const key = readScalar("key");
+        if (Object.hasOwn(object, key)) throw new Error("Duplicate plist dictionary key: " + key);
+        object[key] = parseValue();
+      }
+      nextMeaningful();
+      return object;
+    }
+    if (open === "<array>") {
+      const values = [];
+      while (peekMeaningful() !== "</array>") {
+        if (!peekMeaningful()) throw new Error("Unterminated plist array.");
+        values.push(parseValue());
+      }
+      nextMeaningful();
+      return values;
+    }
+    if (open === "<true/>" || open === "<true />") return true;
+    if (open === "<false/>" || open === "<false />") return false;
+    const match = open.match(/^<([A-Za-z]+)(?:\\s[^>]*)?>$/);
+    if (!match) throw new Error("Unexpected plist token: " + open.slice(0, 80));
+    const tag = match[1];
+    if (!["string", "integer", "real", "date", "data", "key"].includes(tag)) {
+      throw new Error("Unsupported plist value tag: " + tag);
+    }
+    const value = readScalar(tag);
+    if (tag === "integer") {
+      const number = Number(value);
+      return Number.isSafeInteger(number) ? number : value;
+    }
+    if (tag === "real") {
+      const number = Number(value);
+      return Number.isFinite(number) ? number : value;
+    }
+    return value;
+  }
+
+  while (index < tokens.length) {
+    const token = nextMeaningful();
+    if (token === "<plist>" || /^<plist\\s/.test(token)) continue;
+    if (token === "</plist>") break;
+    index--;
+    return parseValue();
+  }
+  throw new Error("GMD plist did not contain a root dictionary or array.");
+}
+
+function parseGmdBackup(xml) {
+  const root = parsePlistXml(xml);
+  if (!root || typeof root !== "object" || Array.isArray(root)) {
+    throw new Error("GMD plist root is not a dictionary.");
+  }
+  const localLevels = root.LLM_01;
+  if (localLevels && typeof localLevels === "object" && !Array.isArray(localLevels)) {
+    const entry = Object.entries(localLevels).find(([key, value]) =>
+      /^k_([0-9]+)$/.test(key) && value && typeof value === "object" && !Array.isArray(value)
+    );
+    if (!entry) throw new Error("GDEX plist contains no level entry.");
+    const id = entry[0].slice(2);
+    const detail = entry[1];
+    if (typeof detail.k4 !== "string") throw new Error("GDEX plist is missing its full k4 level string.");
+    return { id, name: String(detail.k2 || ""), encodedLevelString: detail.k4, format: "GDEX" };
+  }
+
+  const detail = root.root && typeof root.root === "object" ? root.root : root;
+  const id = String(detail.k1 ?? "").trim();
+  if (typeof detail.k4 !== "string") throw new Error("GMD plist is neither GDEX nor GDShare format with k4 level data.");
+  return { id, name: String(detail.k2 || ""), encodedLevelString: detail.k4, format: "GDShare" };
+}
+
+function decodeGmdLevelString(encoded) {
+  const value = String(encoded || "").trim();
+  let bytes;
+  if (value.startsWith("H4")) {
+    bytes = gunzipSync(Buffer.from(value, "base64url"), { maxOutputLength: MAX_RAW_LEVEL_BYTES });
+  } else if (value.startsWith("eJ")) {
+    bytes = inflateSync(Buffer.from(value, "base64url"), { maxOutputLength: MAX_RAW_LEVEL_BYTES });
+  } else {
+    bytes = Buffer.from(value, "utf8");
+  }
+  if (bytes.byteLength < 20 || bytes.byteLength > MAX_RAW_LEVEL_BYTES) {
+    throw new Error("Decoded GMD level string is empty or outside the 32 MiB safety limit.");
+  }
+  const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  if (!raw.includes(",") || !raw.includes(";")) throw new Error("Decoded GMD level string failed structural validation.");
+  return { raw, bytes };
+}
+
+async function importMitGmdBackups(queueById, remainingIds, counts) {
+  const targets = MIT_GMD_BACKUPS.filter((item) => remainingIds.has(item.id));
+  if (!targets.length) {
+    console.log("MIT GMD backups: no remaining matching pending IDs.");
+    return;
+  }
+  console.log("MIT GMD backups: checking " + targets.length + " matching pending level(s).");
+  for (const item of targets) {
+    const url = GMD_DATASET_BASE + encodeURIComponent(item.file);
+    try {
+      const response = await fetch(url, {
+        headers: { accept: "application/octet-stream" },
+        redirect: "follow",
+        signal: AbortSignal.timeout(90_000),
+      });
+      if (!response.ok) throw new Error("GMD source HTTP " + response.status);
+      const declared = Number(response.headers.get("content-length") || 0);
+      if (declared > 20 * 1024 * 1024) throw new Error("GMD backup exceeds the 20 MB file-size limit.");
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.byteLength > 20 * 1024 * 1024) throw new Error("GMD backup exceeds the 20 MB file-size limit.");
+      const parsed = parseGmdBackup(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+      if (parsed.id !== item.id) throw new Error("GMD file ID " + parsed.id + " does not match manifest ID " + item.id + ".");
+      const decoded = decodeGmdLevelString(parsed.encodedLevelString);
+      const queueRow = queueById.get(item.id);
+      if (!queueRow) {
+        remainingIds.delete(item.id);
+        continue;
+      }
+      const updated = await patchImported(
+        queueRow,
+        decoded.raw,
+        "moferryt/gd_prompt_to_level (MIT)",
+        "MIT-licensed GMD backup: " + item.file,
+        null,
+      );
+      remainingIds.delete(item.id);
+      if (updated) {
+        counts.gmdImported++;
+        console.log("GMD IMPORTED " + item.id + " " + (parsed.name || queueRow.title || item.file) +
+          " raw_bytes=" + decoded.bytes.byteLength + " format=" + parsed.format);
+      } else {
+        counts.skipped++;
+        console.log("GMD SKIP " + item.id + ": row is no longer pending without data; no overwrite made.");
+      }
+      await sleep(UPDATE_DELAY_MS);
+    } catch (error) {
+      counts.gmdErrors++;
+      console.log("GMD SOURCE ERROR " + item.id + " " + item.file + ": " +
+        String(error?.message || error).slice(0, 220));
+    }
+  }
 }
 
 function decodeDatasetLevel(encoded) {
@@ -502,6 +711,18 @@ function selfTest() {
   const retroDecoded = decodeRetroDatasetLevel(encoded);
   if (retroDecoded.raw !== fixture) throw new Error("Retro dataset gzip decoder fixture did not round-trip.");
   if (decodeRetroDatasetLevel(fixture).raw !== fixture) throw new Error("Retro dataset plain-string fixture failed.");
+  const gmd = parseGmdBackup(
+    '<?xml version="1.0"?><plist version="1.0"><dict><key>LLM_01</key><dict><key>k_128</key><dict><key>k2</key><string>Probe &amp; Test</string><key>k4</key><string>' +
+    encoded + '</string></dict></dict></dict></plist>'
+  );
+  if (gmd.id !== "128" || gmd.name !== "Probe & Test" || decodeGmdLevelString(gmd.encodedLevelString).raw !== fixture) {
+    throw new Error("GDEX plist parser self-test failed: " + JSON.stringify({ id: gmd.id, name: gmd.name }));
+  }
+  const gdshare = parseGmdBackup(
+    '<plist><dict><key>k1</key><string>128</string><key>k2</key><string>Probe</string><key>k4</key><string>' +
+    encoded + '</string></dict></plist>'
+  );
+  if (gdshare.id !== "128" || gdshare.format !== "GDShare") throw new Error("GDShare plist parser self-test failed.");
   console.log("SELF-TEST PASSED: metadata position to shard lookup and compressed level decoding.");
 }
 
@@ -518,7 +739,7 @@ async function main() {
   }
   console.log("Pending rows needing playable data: " + remainingIds.size);
 
-  const counts = { imported: 0, skipped: 0, shards: 0, failedShards: 0, retroImported: 0, retroInvalid: 0, retroQueryErrors: 0 };
+  const counts = { imported: 0, skipped: 0, shards: 0, failedShards: 0, retroImported: 0, retroInvalid: 0, retroQueryErrors: 0, gmdImported: 0, gmdErrors: 0 };
   for (const dataset of DATASETS) {
     if (!remainingIds.size) break;
     console.log("\n=== " + dataset.key + " ===");
@@ -528,6 +749,10 @@ async function main() {
       if (!remainingIds.size) break;
       await importShard(dataset, candidate, queueById, remainingIds, counts);
     }
+  }
+  if (remainingIds.size) {
+    console.log("\n=== moferryt/gd_prompt_to_level (MIT) ===");
+    await importMitGmdBackups(queueById, remainingIds, counts);
   }
   if (remainingIds.size) {
     console.log("\n=== kuzheren/geometry-dash-retro-levels ===");
@@ -542,7 +767,7 @@ async function main() {
     failedShards: counts.failedShards,
     retroImported: counts.retroImported,
     retroInvalid: counts.retroInvalid,
-    retroQueryErrors: counts.retroQueryErrors,
+    retroQueryErrors: counts.retroQueryErrors,\n    gmdImported: counts.gmdImported,\n    gmdErrors: counts.gmdErrors,
     missingDataRowsStillUnmatched: remainingIds.size,
     note: "Only existing pending rows with NULL level_data were eligible. No new queue entries or Internet Archive uploads were made.",
   }));
