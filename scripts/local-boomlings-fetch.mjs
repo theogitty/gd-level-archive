@@ -13,7 +13,7 @@ const COMMON_SECRET = "Wmfd2893gb7";
 const HASH_SALT = "xI25fpAapCQg";
 const ARCHIVE_API = "https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const REQUEST_DELAY_MS = 5_000;
-const CATALOGUE_DELAY_MS = 1_250;
+const CATALOGUE_DELAY_MS = 3_000;
 const DISCOVERY_INTERVAL_MS = 30 * 60 * 1_000;
 const DISCOVERY_STATE_PATH = resolve(process.cwd(), "gdla-discovery-state.json");
 const CATALOGUE_SORTS = [
@@ -299,7 +299,7 @@ async function runCatalogueDiscovery(token, pagesPerSort) {
 
 function parseCatalogPages(argv) {
   const index = argv.indexOf("--catalog-pages");
-  if (index === -1) return 1;
+  if (index === -1) return 3;
   const value = Number(argv[index + 1]);
   if (!Number.isSafeInteger(value) || value < 1 || value > 10) {
     throw new Error("--catalog-pages must be an integer from 1 to 10.");
