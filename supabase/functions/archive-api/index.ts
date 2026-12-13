@@ -181,6 +181,89 @@ Deno.serve(async(req)=>{
   }
   return reply({accepted:true,message:"Manual upload check queued. It will process as many eligible levels as the runtime safety window and Internet Archive limits allow.",requestedAt:new Date(now).toISOString()});
  }
+ if(req.method==="POST"&&path.endsWith("/levels/acquisition-discover")){
+  if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for catalogue discovery."},401);
+  try{
+   const raw=await req.text();if(raw.length>4_000_000)return reply({error:"Catalogue batch exceeds the 4 MB request limit."},413);
+   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
+   if(!Array.isArray(body.levels)||!body.levels.length||body.levels.length>500)return reply({error:"Supply between 1 and 500 discovered levels."},400);
+   const now=Date.now(),seen=new Set<string>(),normalized=[];
+   for(const input of body.levels){
+    if(!input||typeof input!=="object")continue;
+    const id=String(input.id||"");
+    if(!/^[0-9]{1,12}$/.test(id)||seen.has(id))continue;
+    seen.add(id);
+    const likes=Number(input.likes??0),downloads=Number(input.downloads??0),stars=Number(input.stars??0);
+    if(!Number.isFinite(likes)||!Number.isFinite(downloads)||!Number.isFinite(stars))continue;
+    const fields=input.serverFields&&typeof input.serverFields==="object"&&!Array.isArray(input.serverFields)?input.serverFields:{};
+    const safeFields:any={};
+    for(const [key,value] of Object.entries(fields).slice(0,80)){
+     if(!/^[0-9]{1,3}$/.test(key))continue;
+     safeFields[key]=String(value??"").slice(0,2000);
+    }
+    const meta={
+     name:String(input.name||"").slice(0,500),
+     author:String(input.author||"").slice(0,200),
+     description:String(input.description||"").slice(0,4000),
+     playerID:String(input.playerID||"").slice(0,32),
+     difficulty:String(input.difficulty||"").slice(0,40),
+     length:String(input.length||"").slice(0,20),
+     stars:Math.max(0,Math.trunc(stars)),
+     gameVersion:"22",
+     downloads:Math.max(0,Math.trunc(downloads)),
+     version:Math.max(0,Math.trunc(Number(input.version)||0)),
+     officialSong:Math.max(0,Math.trunc(Number(input.officialSong)||0)),
+     demon:Boolean(input.demon),
+     demonType:Math.trunc(Number(input.demonDifficulty)||0),
+     epicValue:Math.trunc(Number(input.epicValue)||0),
+     objects:Math.max(0,Math.trunc(Number(input.objects)||0)),
+     catalogSource:"boomlings-getGJLevels21.php",
+     catalogSort:Math.trunc(Number(input.catalogSort)||0),
+     catalogSortName:String(input.catalogSortName||"").slice(0,40),
+     cataloguedAt:new Date(now).toISOString(),
+     serverFields:safeFields,
+     submissionMethod:"automatic-discovery"
+    };
+    normalized.push({
+     level_id:id,
+     source_url:"https://gdbrowser.com/"+id,
+     status:"pending",
+     submitted_at:now,
+     title:meta.name||null,
+     likes:Math.trunc(likes),
+     metadata_json:meta
+    });
+   }
+   if(!normalized.length)return reply({error:"No valid catalogue records were supplied."},400);
+   const ids=normalized.map(x=>x.level_id),existing=new Set<string>();
+   for(let i=0;i<ids.length;i+=100){
+    const {data,error}=await db.from("levels").select("level_id").in("level_id",ids.slice(i,i+100));
+    if(error)throw error;
+    for(const row of data||[])existing.add(String(row.level_id));
+   }
+   const fresh=normalized.filter(x=>!existing.has(x.level_id));
+   const {count,error:countError}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");
+   if(countError)throw countError;
+   const available=Math.max(0,10000-(count||0));
+   const batch=fresh.slice(0,available),deferred=fresh.length-batch.length;
+   let saved=0;
+   if(batch.length){
+    const {data,error}=await db.from("levels").upsert(batch,{onConflict:"level_id",ignoreDuplicates:true}).select("level_id");
+    if(error)throw error;
+    saved=data?.length||0;
+   }
+   return reply({
+    ok:true,
+    submitted:normalized.length,
+    saved,
+    duplicates:normalized.length-fresh.length,
+    deferred,
+    queuePendingBefore:count||0,
+    queueRemainingBefore:available,
+    message:"Discovered catalogue records were added as metadata-only pending rows. Playable data still has to be acquired and verified."
+   });
+  }catch(e){console.error("acquisition discover",e);return reply({ok:false,error:"Could not insert discovered catalogue records: "+String(e?.message||e).slice(0,220)},503)}
+ }
  if(req.method==="POST"&&path.endsWith("/levels/acquisition-result")){
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
   try{
