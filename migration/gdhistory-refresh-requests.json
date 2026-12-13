@@ -1,13 +1,13 @@
 {
   "createdAt": "2026-12-12T19:21:01.160Z",
-  "updatedAt": "2026-12-12T19:27:13.249Z",
+  "updatedAt": "2026-12-13T13:45:33.868Z",
   "purpose": "Automatic requests to GDHistory's public priority-download queue for pending IDs without currently indexed playable backups. A queued status is not proof that a playable backup has been captured.",
   "delayMs": 2500,
   "maxNewRequestsPerSync": 25,
-  "targetCount": 59,
-  "currentUnmatchedCount": 59,
+  "targetCount": 0,
+  "currentUnmatchedCount": 0,
   "counts": {
-    "queued": 59,
+    "queued": 0,
     "alreadyQueued": 0,
     "invalid": 0,
     "errors": 0,
