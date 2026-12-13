@@ -21,28 +21,6 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div style="text-align:right"><button id="importGdex" type="button">Import .gmd files</button></div>
 <p id="gdexStatus" role="status" aria-live="polite"></p>
 </section>
-<section aria-labelledby="gdhistory-heading">
-<h2 id="gdhistory-heading">Import GDHistory .gdlvl backups</h2>
-<p>Select one or more public <code>.gdlvl</code> files downloaded from GDHistory. This importer reads the compressed file in your browser, extracts the playable level string, and sends only that level and its metadata to the archive. It does not send your Geometry Dash save file or account details.</p>
-<input id="gdhistoryFiles" type="file" accept=".gdlvl,application/x-gdlvl,application/octet-stream" multiple>
-<div style="text-align:right"><button id="importGdHistory" type="button">Import .gdlvl files</button></div>
-<p id="gdhistoryStatus" role="status" aria-live="polite"></p>
-</section>
-<section aria-labelledby="gdhistory-catalogue-heading">
-<h2 id="gdhistory-catalogue-heading">Find public GDHistory backups for queued levels</h2>
-<p>This list is refreshed automatically every six hours from the live archive queue and GDHistory's public search API. It includes public records with stored playable data that are still missing from the archive database. Use <strong>Save .gdlvl</strong> beside a level to download its historical backup; after you import it, it will disappear from the list on the next refresh. The complete historical GDHistory catalogue remains available as JSON below.</p>
-<div class="catalogue-controls">
- <label for="gdhistoryCatalogueSearch">Search by level, ID, or creator</label>
- <input id="gdhistoryCatalogueSearch" type="search" placeholder="e.g. Payload, 77241646, Split72">
- <label for="gdhistoryCatalogueCreator">Filter by creator</label>
- <select id="gdhistoryCatalogueCreator"><option value="">All creators</option></select>
-</div>
-<p id="gdhistoryCatalogueStatus" role="status" aria-live="polite">Loading the verified download catalogue…</p>
-<p id="gdhistoryPriorityStatus" role="status" aria-live="polite">Checking GDHistory priority-download requests…</p>
-<div id="gdhistoryCatalogueList" class="catalogue-list"></div>
-<p class="note">Some browsers display the raw file instead of downloading it. In that case, right-click or long-press <strong>Save .gdlvl</strong> and choose <strong>Save link as…</strong>. Keep the <code>.gdlvl</code> extension; do not save the displayed page as HTML. Downloaded files can be selected together in the importer above.</p>
-<p><a href="migration/gdhistory-downloads.json" download>Download the complete catalogue as JSON</a></p>
-</section>
 <section aria-labelledby="local-save-heading">
 <h2 id="local-save-heading">Import your local created-level backup (GDColon)</h2>
 <p>On Android with Geometry Dash 2.2091, <a href="https://github.com/M336G/ExportSaveData" target="_blank" rel="noopener">Export Save Data</a> is a Geode mod that can export this file: open the Account page, choose Export, then choose <strong>Levels only</strong> (not Both). Its current build is beta and does not list iOS support. Then open <a href="https://gdcolon.com/gdsave/" target="_blank" rel="noopener">GDColon Save Explorer</a> and select your <code>CCLocalLevels.dat</code>. Alternatively, on Geometry Dash 2.2081, use GDShare's GMD export above instead. In GDColon choose <strong>Created Levels → Download → Fancy Data (.json)</strong>, and set <strong>Include full level data</strong> to <strong>True</strong>. Select the resulting <code>*_levels.json</code> file here. The save is read locally in your browser. This importer only sends levels that have a numeric online ID, are marked uploaded, are not unlisted or flagged as modified outside Geometry Dash, and already exist as pending entries in this archive queue. Unuploaded drafts and unlisted levels are skipped. The file contains your local copy, which may differ from the published online version if you edited it after uploading.</p>
@@ -224,7 +202,7 @@ function plistPairs(dict){
 }
 async function normalizeGmdLevelData(value){
  const encoded=String(value||"").trim();
- if(encoded.startsWith("H4")||encoded.startsWith("eJ"))return await decodeGdHistoryLevelString(encoded);
+ if(encoded.startsWith("H4")||encoded.startsWith("eJ"))return await decodeCompressedGdLevelString(encoded);
  return encoded;
 }
 async function parseGdexGmd(xml){
@@ -301,61 +279,13 @@ function decodeBase64Text(value){
  if(!value)return "";
  try{const binary=atob(String(value).trim());const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return new TextDecoder("utf-8").decode(bytes)}catch{return String(value)}
 }
-async function decodeGdHistoryLevelString(encoded){
+async function decodeCompressedGdLevelString(encoded){
  const value=String(encoded||"").trim();
  if(value.startsWith("kS"))return value;
  if(value.startsWith("H4"))return await decompressTextBytes(base64UrlBytes(value),"gzip");
  if(value.startsWith("eJ"))return await decompressTextBytes(base64UrlBytes(value),"deflate");
- throw Error("The GDHistory file uses an unrecognised level-string encoding.");
+ throw Error("This backup uses an unrecognised compressed level-string encoding.");
 }
-function gdHistoryGameVersion(value){
- const n=String(value||"").replaceAll(".","");
- if(!/^[0-9]+$/.test(n))return "";
- if(n.length===2)return n[0]+"."+n[1];
- if(n.length>2)return n[0]+"."+n.slice(1);
- return n||"";
-}
-async function parseGdHistoryGdlvl(file){
- if(file.size>7_500_000)throw Error("File exceeds the 7.5 MB import limit.");
- const encoded=(await file.text()).trim();
- if(!encoded||encoded.length>10_000_000)throw Error("This .gdlvl file is empty or too large.");
- const xml=await decompressTextBytes(base64UrlBytes(encoded),"gzip");
- const doc=new DOMParser().parseFromString(xml,"application/xml");
- if(doc.getElementsByTagName("parsererror").length)throw Error("This file does not contain valid GDHistory plist XML.");
- const root=doc.querySelector("plist > dict");if(!root)throw Error("The .gdlvl plist root was not found.");
- const pairs=plistPairs(root),get=key=>plistValue(pairs,key),id=String(get("k1")).trim(),name=String(get("k2")||"");
- if(!/^[0-9]{1,12}$/.test(id))throw Error("The .gdlvl file does not contain a valid numeric level ID.");
- const levelData=await decodeGdHistoryLevelString(get("k4"));
- if(levelData.length<20||levelData.length>LOCAL_LEVEL_MAX||!levelData.includes(";")||!levelData.includes(","))throw Error("The .gdlvl file does not contain a valid full level string, or it exceeds the 7 MB limit.");
- const num=key=>Number(get(key)||0),flag=key=>get(key)===true||String(get(key))==="1"||String(get(key)).toLowerCase()==="true";
- const demon=flag("k25"),auto=flag("k33"),demonType=num("k76"),demonNames={3:"Easy Demon",4:"Medium Demon",5:"Insane Demon",6:"Extreme Demon"};
- const rating=num("k9"),ratingSum=num("k10"),difficultyIndex=rating>0?Math.round(ratingSum/rating):0;
- const difficulty=demon?(demonNames[demonType]||"Hard Demon"):auto?"Auto":ratingSum>=5?({1:"Easy",2:"Normal",3:"Hard",4:"Harder",5:"Insane"}[difficultyIndex]||"Unrated"):"Unrated";
- const length=({0:"Tiny",1:"Short",2:"Medium",3:"Long",4:"XL"})[num("k23")]||"Tiny";
- const metadata={name,author:String(get("k5")||""),description:decodeBase64Text(String(get("k3")||"")),playerID:String(get("k6")||""),accountID:String(get("k60")||""),difficulty,length,stars:num("k26"),gameVersion:gdHistoryGameVersion(get("k17")),downloads:num("k11"),version:num("k16")||1,officialSong:num("k8"),customSong:String(get("k45")||"0"),twoPlayer:flag("k43"),auto,verifiedCoins:flag("k65"),starsRequested:num("k66"),epicValue:num("k75"),demonType,objects:num("k48"),timestamp:num("k95"),coins:num("k64"),editorTime:num("k80"),totalEditorTime:num("k81"),songIDs:String(get("k104")||""),sfxIDs:String(get("k105")||""),uploadDate:""};
- return {id,name,levelData,metadata,likes:num("k22")};
-}
-const gdhistoryFiles=document.getElementById("gdhistoryFiles"),gdhistoryButton=document.getElementById("importGdHistory"),gdhistoryStatus=document.getElementById("gdhistoryStatus");
-gdhistoryButton.addEventListener("click",async()=>{
- const files=[...(gdhistoryFiles.files||[])];if(!files.length){gdhistoryStatus.textContent="Choose one or more .gdlvl files first.";return}
- if(!manualUploadPassphrase.value){gdhistoryStatus.textContent="Enter the owner passphrase above before importing.";manualUploadPassphrase.focus();return}
- gdhistoryButton.disabled=true;let done=0,errors=[];
- try{
-  for(let i=0;i<files.length;i++){
-   const file=files[i];gdhistoryStatus.textContent="Reading "+file.name+" ("+(i+1)+"/"+files.length+")…";
-   try{
-    if(!file.name.toLowerCase().endsWith(".gdlvl"))throw Error("Only .gdlvl files are supported in this importer.");
-    const parsed=await parseGdHistoryGdlvl(file);
-    const sent=await fetch(API+"/levels/gdex-import",{method:"POST",headers:{"content-type":"application/json","x-archive-admin-token":manualUploadPassphrase.value},body:JSON.stringify({id:parsed.id,name:parsed.name,levelData:parsed.levelData,metadata:parsed.metadata,likes:parsed.likes,importSource:"GDHistory .gdlvl"})});
-    const result=await sent.json();if(!sent.ok)throw Error(result.error||("Import failed with HTTP "+sent.status));
-    done++;
-   }catch(err){errors.push(file.name+": "+(err.message||String(err)))}
-   if(i<files.length-1)await delay(700);
-  }
-  gdhistoryStatus.textContent="Imported "+done+" of "+files.length+" GDHistory file(s)."+(errors.length?" Errors: "+errors.join(" | "):" The hourly uploader will process imported levels first.");
-  if(done===files.length)gdhistoryFiles.value="";
- }finally{manualUploadPassphrase.value="";gdhistoryButton.disabled=false}
-});
 async function decodeLocalLevelData(stored){
  let raw=String(stored||"").trim();
  if(raw.startsWith("H4sIA")){
@@ -449,76 +379,6 @@ localButton.addEventListener("click",async()=>{
  }catch(err){localStatus.textContent=err.message||String(err)}
  finally{manualUploadPassphrase.value="";localButton.disabled=false}
 });
-
-// Public GDHistory recovery catalogue. Links point to records whose stored level data was verified.
-const catalogueSearch=document.getElementById("gdhistoryCatalogueSearch");
-const catalogueCreator=document.getElementById("gdhistoryCatalogueCreator");
-const catalogueStatus=document.getElementById("gdhistoryCatalogueStatus");
-const cataloguePriorityStatus=document.getElementById("gdhistoryPriorityStatus");
-const catalogueList=document.getElementById("gdhistoryCatalogueList");
-const alreadyArchivedIds=new Set(["77240636"]);
-let catalogueRows=[];
-let cataloguePendingWithoutData=0;
-let catalogueGeneratedAt="";
-function renderGdHistoryCatalogue(){
- const q=(catalogueSearch.value||"").trim().toLowerCase();
- const author=catalogueCreator.value;
- const filtered=catalogueRows.filter(row=>{
-  if(author&&row.author!==author)return false;
-  return !q||[row.title,row.id,row.author,row.gdHistoryName].some(value=>String(value||"").toLowerCase().includes(q));
- });
- const pendingWithoutData=Number(cataloguePendingWithoutData||catalogueRows.length);
- const updatedAt=catalogueGeneratedAt?new Date(catalogueGeneratedAt):null;
- const updatedLabel=updatedAt&&!Number.isNaN(updatedAt.getTime())?updatedAt.toLocaleString():"not yet recorded";
- catalogueStatus.textContent="Showing "+filtered.length+" of "+catalogueRows.length+" downloadable backups. The live queue currently has "+pendingWithoutData+" pending level(s) without playable data. Catalogue last changed: "+updatedLabel+". It refreshes every six hours.";
- const fragment=document.createDocumentFragment();
- for(const item of filtered){
-  const row=document.createElement("div");row.className="backup-row";
-  const details=document.createElement("div");
-  const title=document.createElement("strong");title.textContent=item.title||item.gdHistoryName||("Level "+item.id);
-  const meta=document.createElement("div");meta.className="backup-meta";
-  meta.textContent="ID "+item.id+" · "+(item.author||item.gdHistoryAuthor||"Unknown creator");
-  details.append(title,meta);row.append(details);
-  if(alreadyArchivedIds.has(String(item.id))){
-   const archived=document.createElement("span");archived.className="backup-archived";archived.textContent="Already archived";
-   row.append(archived);
-  }else{
-   const link=document.createElement("a");link.className="backup-link";link.href=item.downloadUrl;
-   link.target="_blank";link.rel="noopener noreferrer";link.textContent="Save .gdlvl";
-   row.append(link);
-  }
-  fragment.append(row);
- }
- catalogueList.replaceChildren(fragment);
-}
-if(catalogueSearch&&catalogueCreator&&catalogueStatus&&catalogueList){
- catalogueSearch.addEventListener("input",renderGdHistoryCatalogue);
- catalogueCreator.addEventListener("change",renderGdHistoryCatalogue);
- fetch("migration/gdhistory-needed-downloads.json",{cache:"no-store"})
-  .then(async response=>{if(!response.ok)throw Error("HTTP "+response.status);return response.json()})
-  .then(data=>{
-   catalogueRows=Array.isArray(data.downloads)?data.downloads.slice():[];
-   cataloguePendingWithoutData=Number(data.pendingWithoutDataCount||catalogueRows.length);
-   catalogueGeneratedAt=String(data.generatedAt||"");
-   const authors=[...new Set(catalogueRows.map(row=>String(row.author||"Unknown creator")))].sort((a,b)=>a.localeCompare(b));
-   for(const author of authors){const option=document.createElement("option");option.value=author;option.textContent=author;catalogueCreator.append(option)}
-   renderGdHistoryCatalogue();
-  })
-  .catch(error=>{catalogueStatus.textContent="The recovery catalogue could not be loaded ("+(error.message||String(error))+"). The direct JSON catalogue link above may still be available."});
- fetch("migration/gdhistory-refresh-requests.json",{cache:"no-store"})
-  .then(async response=>{if(!response.ok)throw Error("HTTP "+response.status);return response.json()})
-  .then(report=>{
-   const counts=report.counts||{};
-   const accepted=Number(counts.queued||0)+Number(counts.alreadyQueued||0);
-   const total=Number(report.currentUnmatchedCount??report.targetCount??0);
-   const notYet=Number(counts.notRequested||0)+Number(counts.errors||0);
-   const updated=report.updatedAt?new Date(report.updatedAt):null;
-   const updatedText=updated&&!Number.isNaN(updated.getTime())?" Last request check: "+updated.toLocaleString()+".":"";
-   if(total===0){cataloguePriorityStatus.textContent="There are currently no unmatched levels awaiting a GDHistory priority request."+updatedText;return}
-   cataloguePriorityStatus.textContent="GDHistory has accepted priority-download requests for "+accepted+" of "+total+" currently unmatched level(s). "+(notYet?notYet+" still need a successful request. ":"")+"Acceptance means queued, not retrieved: downloadable backups will appear above after GDHistory processes and publishes them."+updatedText;
-  })
-  .catch(error=>{cataloguePriorityStatus.textContent="GDHistory request status is unavailable ("+(error.message||String(error))+")."});
-}
 
 const manualPendingRows=document.getElementById("manualPendingRows");
 const manualPendingStatus=document.getElementById("manualPendingStatus");
