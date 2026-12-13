@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync, unzipSync, inflateSync, inflateRawSync } from "node:zlib";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -70,6 +70,29 @@ function decodeDatasetLevel(encoded) {
     throw new Error("Decoded dataset level string failed structural validation.");
   }
   return { raw, bytes };
+}
+
+function decodeRetroDatasetLevel(encoded) {
+  if (typeof encoded !== "string" || encoded.length < 20 || encoded.length > 24_000_000) {
+    throw new Error("Retro dataset level string is missing or outside the compressed-size safety limit.");
+  }
+  if (encoded.includes(",") && encoded.includes(";")) {
+    const bytes = Buffer.from(encoded, "utf8");
+    if (bytes.byteLength <= MAX_RAW_LEVEL_BYTES) return { raw: encoded, bytes };
+  }
+  const packed = Buffer.from(encoded, "base64url");
+  const decoders = [gunzipSync, unzipSync, inflateSync, inflateRawSync];
+  let lastError;
+  for (const decompress of decoders) {
+    try {
+      const bytes = decompress(packed, { maxOutputLength: MAX_RAW_LEVEL_BYTES });
+      const raw = bytes.toString("utf8");
+      if (bytes.byteLength >= 20 && raw.includes(",") && raw.includes(";")) return { raw, bytes };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw new Error("Retro dataset level string could not be decoded and validated: " + String(lastError || "unknown encoding").slice(0, 160));
 }
 
 async function supabaseRead(path, offset, limit) {
@@ -213,7 +236,7 @@ async function mapDatasetShards(dataset, metadata, targetIds) {
   return candidates;
 }
 
-async function patchImported(row, raw, dataset, shard) {
+async function patchImported(row, raw, source, dataset, shard = null) {
   let metadata = row.metadata_json ?? {};
   if (typeof metadata === "string") {
     try { metadata = JSON.parse(metadata || "{}"); } catch { metadata = {}; }
@@ -222,7 +245,7 @@ async function patchImported(row, raw, dataset, shard) {
   const digest = createHash("sha256").update(raw, "utf8").digest("hex");
   const nextMetadata = {
     ...metadata,
-    dataSource: "yusp48/geometry-dash-levels",
+    dataSource: source,
     dataSourceSnapshot: dataset,
     dataSourceShard: shard,
     dataSourceImportedAt: new Date().toISOString(),
@@ -299,7 +322,7 @@ async function importShard(dataset, candidate, queueById, remainingIds, counts) 
           continue;
         }
         try {
-          const updated = await patchImported(queueRow, decoded.raw, dataset.key, candidate.shard);
+          const updated = await patchImported(queueRow, decoded.raw, "yusp48/geometry-dash-levels", dataset.key, candidate.shard);
           remainingIds.delete(id);
           if (updated) {
             counts.imported++;
@@ -334,6 +357,112 @@ async function importShard(dataset, candidate, queueById, remainingIds, counts) 
     String(lastError?.message || lastError).slice(0, 300));
 }
 
+async function importRetroDataset(queueById, remainingIds, counts) {
+  const candidateIds = [...remainingIds]
+    .filter((id) => /^\d{1,12}$/.test(id) && Number(id) < 11_000_000)
+    .sort((a, b) => Number(a) - Number(b));
+  if (!candidateIds.length) {
+    console.log("Retro dataset: no remaining older queue IDs are eligible.");
+    return;
+  }
+
+  console.log("Retro dataset: checking " + candidateIds.length + " remaining older queue IDs.");
+  const batchSize = 20;
+  for (let offset = 0; offset < candidateIds.length; offset += batchSize) {
+    const ids = candidateIds.slice(offset, offset + batchSize).filter((id) => remainingIds.has(id));
+    if (!ids.length) continue;
+
+    const clauses = ids.map((id) => '"level_id"=' + id);
+    const url = new URL("https://datasets-server.huggingface.co/filter");
+    url.searchParams.set("dataset", "kuzheren/geometry-dash-retro-levels");
+    url.searchParams.set("config", "default");
+    url.searchParams.set("split", "train");
+    url.searchParams.set("where", "(" + clauses.join(" OR ") + ")");
+    url.searchParams.set("offset", "0");
+    url.searchParams.set("length", String(Math.max(100, ids.length)));
+
+    let result;
+    let lastError;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const response = await fetch(url, {
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(90_000),
+        });
+        const body = await response.text();
+        if (!response.ok) throw new Error("Retro dataset filter HTTP " + response.status + ": " + body.slice(0, 300));
+        result = JSON.parse(body);
+        if (!Array.isArray(result.rows)) throw new Error("Retro dataset filter did not return a rows array.");
+        break;
+      } catch (error) {
+        lastError = error;
+        const transient = /HTTP (408|425|429|500|502|503|504)|fetch failed|ECONNRESET|UND_ERR|TimeoutError/i.test(String(error));
+        if (!transient || attempt === 4) break;
+        const delay = 10_000 * (attempt + 1);
+        console.log("Retro dataset query temporarily unavailable; retrying in " + (delay / 1000) + "s.");
+        await sleep(delay);
+      }
+    }
+    if (!result) {
+      counts.retroQueryErrors++;
+      console.log("RETRO QUERY FAILED for " + ids.length + " IDs: " + String(lastError?.message || lastError).slice(0, 240));
+      continue;
+    }
+
+    const found = new Map();
+    for (const item of result.rows) {
+      const source = item?.row;
+      const id = String(source?.level_id ?? "");
+      if (!ids.includes(id) || !remainingIds.has(id) ||
+          typeof source.level_string !== "string" ||
+          (Array.isArray(item.truncated_cells) && item.truncated_cells.includes("level_string"))) continue;
+      found.set(id, source);
+    }
+
+    for (const id of ids) {
+      const source = found.get(id);
+      if (!source) continue;
+      const queueRow = queueById.get(id);
+      if (!queueRow) {
+        remainingIds.delete(id);
+        continue;
+      }
+      let decoded;
+      try {
+        decoded = decodeRetroDatasetLevel(source.level_string);
+      } catch (error) {
+        counts.retroInvalid++;
+        console.log("RETRO SKIP " + id + ": " + String(error?.message || error).slice(0, 200));
+        continue;
+      }
+      try {
+        const updated = await patchImported(
+          queueRow,
+          decoded.raw,
+          "kuzheren/geometry-dash-retro-levels",
+          "default/train via Hugging Face datasets-server filter",
+          null,
+        );
+        remainingIds.delete(id);
+        if (updated) {
+          counts.retroImported++;
+          console.log("RETRO IMPORTED " + id + " " + String(source.level_name || queueRow.title || "") +
+            " raw_bytes=" + decoded.bytes.byteLength);
+        } else {
+          counts.skipped++;
+          console.log("RETRO SKIP " + id + ": row is no longer pending without data; no overwrite made.");
+        }
+        await sleep(UPDATE_DELAY_MS);
+      } catch (error) {
+        counts.retroQueryErrors++;
+        console.log("RETRO IMPORT ERROR " + id + ": " + String(error?.message || error).slice(0, 200));
+      }
+    }
+    console.log("Retro dataset batch " + (Math.floor(offset / batchSize) + 1) + "/" +
+      Math.ceil(candidateIds.length / batchSize) + ": found " + found.size + " playable backup(s).");
+  }
+}
+
 function selfTest() {
   const starts = [
     { shard: 2, position: 0 },
@@ -349,6 +478,9 @@ function selfTest() {
   const encoded = gzipSync(Buffer.from(fixture, "utf8")).toString("base64url");
   const decoded = decodeDatasetLevel(encoded);
   if (decoded.raw !== fixture) throw new Error("Level decode fixture did not round-trip.");
+  const retroDecoded = decodeRetroDatasetLevel(encoded);
+  if (retroDecoded.raw !== fixture) throw new Error("Retro dataset gzip decoder fixture did not round-trip.");
+  if (decodeRetroDatasetLevel(fixture).raw !== fixture) throw new Error("Retro dataset plain-string fixture failed.");
   console.log("SELF-TEST PASSED: metadata position to shard lookup and compressed level decoding.");
 }
 
@@ -365,7 +497,7 @@ async function main() {
   }
   console.log("Pending rows needing playable data: " + remainingIds.size);
 
-  const counts = { imported: 0, skipped: 0, shards: 0, failedShards: 0 };
+  const counts = { imported: 0, skipped: 0, shards: 0, failedShards: 0, retroImported: 0, retroInvalid: 0, retroQueryErrors: 0 };
   for (const dataset of DATASETS) {
     if (!remainingIds.size) break;
     console.log("\n=== " + dataset.key + " ===");
@@ -376,12 +508,17 @@ async function main() {
       await importShard(dataset, candidate, queueById, remainingIds, counts);
     }
   }
+  if (remainingIds.size) {
+    console.log("\n=== kuzheren/geometry-dash-retro-levels ===");
+    await importRetroDataset(queueById, remainingIds, counts);
+  }
+
   console.log("\nDYNAMIC HF IMPORT SUMMARY " + JSON.stringify({
     queueRows: queueById.size,
     imported: counts.imported,
     skipped: counts.skipped,
     fullDataShardsScanned: counts.shards,
-    failedShards: counts.failedShards,
+    failedShards: counts.failedShards,\n    retroImported: counts.retroImported,\n    retroInvalid: counts.retroInvalid,\n    retroQueryErrors: counts.retroQueryErrors,
     missingDataRowsStillUnmatched: remainingIds.size,
     note: "Only existing pending rows with NULL level_data were eligible. No new queue entries or Internet Archive uploads were made.",
   }));
