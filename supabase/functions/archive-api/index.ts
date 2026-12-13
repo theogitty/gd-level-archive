@@ -298,10 +298,8 @@ Deno.serve(async(req)=>{
    if(!existing)return reply({error:"This level is not present in the archive queue."},404);
    if(existing.status!=="pending")return reply({error:"This level is not pending; archived rows cannot be replaced."},409);
    if(existing.level_data!==null)return reply({error:"This pending level already has playable data; refusing to overwrite it."},409);
-   const oldMeta=existing.metadata_json&&typeof existing.metadata_json==="object"?existing.metadata_json:{};
    const levelDigest=hexDigest(await crypto.subtle.digest("SHA-256",decoded.bytes));
    const metadata={
-    ...oldMeta,
     dataAcquisition:{
      source:"boomlings-official",
      endpoint:"downloadGJLevel22.php",
@@ -314,10 +312,29 @@ Deno.serve(async(req)=>{
      validation:"requested-id, gzip, UTF-8, structure, server hash1"
     }
    };
-   const {data,error}=await db.from("levels").update({level_data:decoded.levelData,metadata_json:metadata,last_checked_at:null,last_error:null})
-    .eq("level_id",id).eq("status","pending").is("level_data",null).select("level_id");
-   if(error)throw error;
-   if(!Array.isArray(data)||data.length!==1)return reply({error:"The queue row changed during import; no existing playable data was overwritten."},409);
+   const {data:stored,error:storeError}=await db.rpc("gdla_import_verified_level",{
+    p_level_id:id,
+    p_level_data:decoded.levelData,
+    p_metadata:metadata
+   });
+   if(storeError){
+    // During the initial deploy, the migration may still be applying. Keep a
+    // guarded direct-update fallback; subsequent writes use the 60-second RPC.
+    if(storeError.code!=="PGRST202")throw storeError;
+    const {data:existingMeta,error:metaError}=await db.from("levels").select("metadata_json").eq("level_id",id).maybeSingle();
+    if(metaError)throw metaError;
+    const oldMeta=existingMeta?.metadata_json&&typeof existingMeta.metadata_json==="object"?existingMeta.metadata_json:{};
+    const {data,error}=await db.from("levels").update({
+     level_data:decoded.levelData,
+     metadata_json:{...oldMeta,...metadata},
+     last_checked_at:null,
+     last_error:null
+    }).eq("level_id",id).eq("status","pending").is("level_data",null).select("level_id");
+    if(error)throw error;
+    if(!Array.isArray(data)||data.length!==1)return reply({error:"The queue row changed during import; no existing playable data was overwritten."},409);
+   }else if(stored!==true){
+    return reply({error:"The queue row changed during import; no existing playable data was overwritten."},409);
+   }
    return reply({ok:true,imported:true,id,decodedBytes:decoded.bytes.byteLength,source:"boomlings-official",message:"Verified playable data saved. The existing hourly uploader will handle archival."});
   }catch(e){console.error("acquisition import",e);return reply({ok:false,error:"Playable level import failed: "+String(e?.message||e).slice(0,240)},422)}
  }
