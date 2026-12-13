@@ -69,13 +69,16 @@ Deno.serve(async(req)=>{
       if(/HTTP 403|error code:\s*1005|1005/i.test(lastError))blocker+=" Earlier Boomlings download attempt was refused (HTTP 403); a permitted data source is still needed.";
       else blocker+=" Previous source attempt: "+lastError.slice(0,240);
      }
-    }else if(lastError){
-     blocker="Previous upload attempt failed: "+lastError.slice(0,300);
     }else{
      const checked=Number(row.last_checked_at||0),retryAt=checked+6*60*60*1000;
-     blocker=checked&&retryAt>now
-      ?"Upload retry cooldown until "+new Date(retryAt).toISOString()+"."
-      :"Playable data is available; waiting for the next uploader run.";
+     if(lastError){
+      blocker="Previous upload attempt failed: "+lastError.slice(0,300);
+      if(checked&&retryAt>now)blocker+=" Automatic retry cooldown until "+new Date(retryAt).toISOString()+".";
+     }else{
+      blocker=checked&&retryAt>now
+       ?"Upload retry cooldown until "+new Date(retryAt).toISOString()+"."
+       :"Playable data is available; waiting for the next uploader run.";
+     }
     }
     return {
      id,title:String(row.title||meta.name||"Untitled level"),author:String(meta.author||"Unknown creator"),
