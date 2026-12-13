@@ -42,3 +42,52 @@ create table if not exists public.rate_limits (
 alter table public.levels enable row level security;
 alter table public.hourly_runs enable row level security;
 alter table public.rate_limits enable row level security;
+
+-- Scope a longer timeout to the one large playable-level write operation.
+-- This function is invoked only by server-side service_role code after the
+-- archive API has validated the server response and integrity hash.
+create or replace function public.gdla_import_verified_level(
+  p_level_id text,
+  p_level_data text,
+  p_metadata jsonb
+)
+returns boolean
+language plpgsql
+security invoker
+set search_path = public
+set statement_timeout = '60s'
+as $function$
+declare
+  changed_rows integer;
+begin
+  if p_level_id is null or p_level_id !~ '^[0-9]{1,12}$' then
+    raise exception 'Invalid Geometry Dash level ID.';
+  end if;
+
+  if p_level_data is null
+     or octet_length(p_level_data) < 20
+     or octet_length(p_level_data) > 33554432 then
+    raise exception 'Playable level payload must be between 20 bytes and 32 MiB.';
+  end if;
+
+  update public.levels
+  set
+    level_data = p_level_data,
+    metadata_json = coalesce(metadata_json, '{}'::jsonb) || coalesce(p_metadata, '{}'::jsonb),
+    last_checked_at = null,
+    last_error = null
+  where
+    level_id = p_level_id
+    and status = 'pending'
+    and level_data is null;
+
+  get diagnostics changed_rows = row_count;
+  return changed_rows = 1;
+end;
+$function$;
+
+revoke all on function public.gdla_import_verified_level(text, text, jsonb) from public;
+revoke all on function public.gdla_import_verified_level(text, text, jsonb) from anon;
+revoke all on function public.gdla_import_verified_level(text, text, jsonb) from authenticated;
+grant execute on function public.gdla_import_verified_level(text, text, jsonb) to service_role;
+
