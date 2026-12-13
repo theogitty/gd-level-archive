@@ -91,6 +91,7 @@ function parsePlistXml(xml) {
     while (index < tokens.length) {
       const token = tokens[index++];
       if (token.startsWith("<!--") || token.startsWith("<?") || token.startsWith("<!")) continue;
+      if (!token.startsWith("<") && !token.trim()) continue;
       return token;
     }
     return "";
@@ -712,8 +713,8 @@ function selfTest() {
   if (retroDecoded.raw !== fixture) throw new Error("Retro dataset gzip decoder fixture did not round-trip.");
   if (decodeRetroDatasetLevel(fixture).raw !== fixture) throw new Error("Retro dataset plain-string fixture failed.");
   const gmd = parseGmdBackup(
-    '<?xml version="1.0"?><plist version="1.0"><dict><key>LLM_01</key><dict><key>k_128</key><dict><key>k2</key><string>Probe &amp; Test</string><key>k4</key><string>' +
-    encoded + '</string></dict></dict></dict></plist>'
+    '<?xml version="1.0"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n  <key>LLM_01</key>\n  <dict>\n    <key>k_128</key>\n    <dict>\n      <key>k2</key><string>Probe &amp; Test</string>\n      <key>k4</key><string>' +
+    encoded + '</string>\n    </dict>\n  </dict>\n</dict>\n</plist>'
   );
   if (gmd.id !== "128" || gmd.name !== "Probe & Test" || decodeGmdLevelString(gmd.encodedLevelString).raw !== fixture) {
     throw new Error("GDEX plist parser self-test failed: " + JSON.stringify({ id: gmd.id, name: gmd.name }));
