@@ -6,6 +6,12 @@ on:
       - "scripts/**"
       - "index.html"
       - ".github/workflows/archive-static-checks.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "index.html"
+      - ".github/workflows/archive-static-checks.yml"
   workflow_dispatch:
 permissions:
   contents: read
