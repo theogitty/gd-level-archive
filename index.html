@@ -561,10 +561,12 @@ function renderManualPendingSheet(){
   }
  }
  manualPendingCount.textContent=visible.length+" shown · "+manualPendingData.length+" manually added pending level(s) total";
- manualPendingCsv.disabled=visible.length===0;
+ manualPendingCsv.disabled=manualPendingData.length===0;
  manualPendingCsv.onclick=()=>{
+  // Always export every manually added pending record, even when the on-page
+  // search field is filtering the visible worksheet rows.
   const header=["Level","Level ID","Creator","Likes","Added (UTC)","Upload blocker"];
-  const records=visible.map(row=>[row.title,row.id,row.author,row.likes,row.submittedAt?new Date(row.submittedAt).toISOString():"",row.blocker]);
+  const records=manualPendingData.map(row=>[row.title,row.id,row.author,row.likes,row.submittedAt?new Date(row.submittedAt).toISOString():"",row.blocker]);
   const csv=[header,...records].map(line=>line.map(manualPendingCsvCell).join(",")).join("\r\n");
   const blob=new Blob([String.fromCharCode(0xFEFF),csv],{type:"text/csv;charset=utf-8"});
   const url=URL.createObjectURL(blob),a=document.createElement("a");
