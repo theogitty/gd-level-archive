@@ -9,8 +9,8 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 - The archive website is online.
 - The database is connected.
 - The original Cloudflare archive has not been changed.
-- The original migration contained 561 level records. The latest confirmed read-only audit reported **554 pending** and **7 uploaded**; the pending count and data coverage can change as new imports and uploads complete.
-- The first automatic Hugging Face recovery run added **26 playable level records** to pending rows. Counts of rows still missing data can change after subsequent recovery runs; the live queue audit is the source of truth.
+- The original migration contained 561 level records. The latest live health check reported **584 pending** and **7 uploaded**. Of the pending rows, **387 currently have playable data** and **197 still need it**. These counts can change as new IDs are discovered and recovery runs complete.
+- The automatic public-dataset recovery runs have now added **30 playable level records** to pending rows. The latest run also successfully imported three large payloads (including levels with decoded sizes above 24 MiB) using the scoped database import function.
 - The Seven Seas (ID `77240636`) was imported successfully and its `.gdlvl` file was confirmed on Internet Archive: [open archive item](https://archive.org/details/gd-level-archive-77240636).
 - Six more items were archive-confirmed in a later uploader batch: [Trip](https://archive.org/details/gd-level-archive-55089784), [Fire Temple](https://archive.org/details/gd-level-archive-2842129), [Double Triple Trial](https://archive.org/details/gd-level-archive-28420508), [Desert Temple](https://archive.org/details/gd-level-archive-14880818), [Lava Temple](https://archive.org/details/gd-level-archive-4727649), and [Forest Temple](https://archive.org/details/gd-level-archive-11402965). The one-time validation run was later cancelled after exceeding the workflow's 20-minute limit. Six additional levels were independently confirmed as archived; the revised uploader now retains source data and verifies file bytes, but it still needs a subsequent scheduled run to prove the new end-to-end path.
 - The bottom of the website now has a live **Manually added pending levels — upload blockers** worksheet. It lists individually entered level IDs/direct level links, excludes creator-profile batches that are returned in likes order, shows the current upload blocker for each row, and can be downloaded as CSV for Excel or Google Sheets. The historical direct-ID entries are identified from the original D1 intake groups; new direct-ID submissions are tagged automatically.
@@ -38,7 +38,7 @@ After those two snapshots are checked, the same workflow also queries the indepe
 
 The dataset page does not provide a clear redistribution licence. GDLA therefore uses this as a targeted source for levels already submitted to the archive, rather than republishing the entire dataset.
 
-The workflow is available in GitHub Actions as **Recover queued level data from public Hugging Face snapshots**. It runs weekly and can also be started manually. A run may take time because a matching level can be located inside a large shard. Unmatched levels remain pending for another source.
+The workflow is available in GitHub Actions as **Recover queued level data from public Hugging Face snapshots**. It runs daily and can also be started manually. A run may take time because a matching level can be located inside a large shard. Unmatched levels remain pending for another source.
 
 ## Official Boomlings acquisition from your own computer
 
