@@ -152,6 +152,7 @@ async function fetchCataloguePage(sort, page) {
     total: "0",
     str: "",
   });
+  if (sort.type === 31) body.set("hypeSecret", "1");
   const response = await fetch(CATALOGUE_URL, {
     method: "POST",
     headers: { "User-Agent": "", "Content-Type": "application/x-www-form-urlencoded" },
