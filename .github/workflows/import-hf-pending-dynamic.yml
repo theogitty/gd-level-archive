@@ -1,5 +1,7 @@
 name: Recover queued level data from public Hugging Face snapshots
 on:
+  schedule:
+    - cron: "41 4 * * 1"
   push:
     branches: [main]
     paths:
