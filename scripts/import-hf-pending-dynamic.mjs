@@ -104,12 +104,7 @@ function parsePlistXml(xml) {
     return token;
   }
 
-  function readScalar(expectedTag) {
-    const open = nextMeaningful();
-    const match = open.match(/^<([A-Za-z]+)(?:\s[^>]*)?>$/);
-    if (!match || match[1] !== expectedTag) {
-      throw new Error("Expected plist <" + expectedTag + "> but found " + open.slice(0, 80) + ".");
-    }
+  function readScalarContent(expectedTag) {
     let text = "";
     while (index < tokens.length) {
       const token = tokens[index++];
@@ -119,6 +114,15 @@ function parsePlistXml(xml) {
       text += token;
     }
     throw new Error("Unterminated plist <" + expectedTag + ">.");
+  }
+
+  function readScalar(expectedTag) {
+    const open = nextMeaningful();
+    const match = open.match(/^<([A-Za-z]+)(?:\s[^>]*)?>$/);
+    if (!match || match[1] !== expectedTag) {
+      throw new Error("Expected plist <" + expectedTag + "> but found " + open.slice(0, 80) + ".");
+    }
+    return readScalarContent(expectedTag);
   }
 
   function parseValue() {
@@ -152,7 +156,7 @@ function parsePlistXml(xml) {
     if (!["string", "integer", "real", "date", "data", "key"].includes(tag)) {
       throw new Error("Unsupported plist value tag: " + tag);
     }
-    const value = readScalar(tag);
+    const value = readScalarContent(tag);
     if (tag === "integer") {
       const number = Number(value);
       return Number.isSafeInteger(number) ? number : value;
