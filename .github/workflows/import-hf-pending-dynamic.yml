@@ -1,0 +1,31 @@
+name: Recover queued level data from public Hugging Face snapshots
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/import-hf-pending-dynamic.mjs"
+      - ".github/workflows/import-hf-pending-dynamic.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gdla-hf-pending-data-recovery
+  cancel-in-progress: false
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check importer syntax and safety self-tests
+        run: |
+          node --check scripts/import-hf-pending-dynamic.mjs
+          node scripts/import-hf-pending-dynamic.mjs --self-test
+      - name: Stream only full-data shards that contain missing archive queue IDs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/import-hf-pending-dynamic.mjs
