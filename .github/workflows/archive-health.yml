@@ -45,6 +45,34 @@ jobs:
               console.log("Archive API healthy; pending=" + x.pending + ", uploaded=" + x.uploaded);
             });
           '
+      - name: Verify the public manual-pending worksheet
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "apikey: $SUPABASE_SECRET_KEY" \
+            "${SUPABASE_URL%/}/functions/v1/archive-api/levels/manual-pending")"
+          echo "$response" | node -e '
+            let s="";
+            process.stdin.on("data", d => s += d);
+            process.stdin.on("end", () => {
+              const x=JSON.parse(s);
+              if (x.ok !== true || !Array.isArray(x.rows) || x.count !== x.rows.length) {
+                console.error("Manual-pending worksheet response invalid:", x);
+                process.exit(1);
+              }
+              for (const row of x.rows) {
+                if (!/^[0-9]{1,12}$/.test(String(row.id)) || typeof row.blocker !== "string" ||
+                    typeof row.title !== "string" || typeof row.author !== "string") {
+                  console.error("Manual-pending worksheet row invalid:", row);
+                  process.exit(1);
+                }
+              }
+              console.log("Manual-pending worksheet healthy; rows=" + x.rows.length);
+            });
+          '
       - name: Verify unauthenticated playable-data imports are rejected
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
