@@ -45,7 +45,7 @@ async function decodeBoomlingsGzip(encoded:string){
   const {value,done}=await reader.read();
   if(done)break;
   size+=value.byteLength;
-  if(size>16*1024*1024){await reader.cancel();throw Error("Decompressed level data exceeds the 16 MB safety limit.");}
+  if(size>32*1024*1024){await reader.cancel();throw Error("Decompressed level data exceeds the 32 MB safety limit.");}
   chunks.push(value);
  }
  const bytes=new Uint8Array(size);let offset=0;
