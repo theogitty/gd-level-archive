@@ -221,7 +221,9 @@ async function runCatalogueDiscovery(token, pagesPerSort) {
   }
 
   const seenPage = new Set();
+  let capacityDeferred = false;
   for (const item of work) {
+    if (capacityDeferred) break;
     const key = item.sort.type + ":" + item.page;
     if (seenPage.has(key)) continue;
     seenPage.add(key);
@@ -251,12 +253,17 @@ async function runCatalogueDiscovery(token, pagesPerSort) {
       deferred += Number(response.deferred || 0);
       if (!item.head) {
         const progress = state.sorts[String(item.sort.type)] || {};
+        const hasDeferred = Number(response.deferred || 0) > 0;
         state.sorts[String(item.sort.type)] = {
-          nextPage: nextCataloguePage(item.sort, progress, result, item.page),
+          nextPage: hasDeferred ? item.page : nextCataloguePage(item.sort, progress, result, item.page),
           total: result.total,
-          complete: !item.sort.keepScanning && item.page + 1 >= Math.ceil(result.total / Math.max(1, result.amount)),
+          complete: !hasDeferred && !item.sort.keepScanning && item.page + 1 >= Math.ceil(result.total / Math.max(1, result.amount)),
           lastPageAt: new Date().toISOString(),
         };
+        if (hasDeferred) {
+          capacityDeferred = true;
+          console.log("Queue capacity reached; this catalogue page cursor was retained for the next session.");
+        }
       } else {
         const progress = state.sorts[String(item.sort.type)] || {};
         state.sorts[String(item.sort.type)] = {
