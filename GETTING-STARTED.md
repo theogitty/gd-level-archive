@@ -33,6 +33,9 @@ Instead, the workflow:
 
 This workflow does not create new queue entries, overwrite existing playable data, mark anything archived, or upload to Internet Archive. The normal hourly uploader handles successful imports.
 
+After those two snapshots are checked, the same workflow also queries the independent `kuzheren/geometry-dash-retro-levels` dataset for remaining older IDs (below 11 million). It uses the Hugging Face dataset filter to request only those specific records, validates the returned level string, and fills only a pending row whose playable-data field is still empty. It does not use GDHistory.
+
+
 The dataset page does not provide a clear redistribution licence. GDLA therefore uses this as a targeted source for levels already submitted to the archive, rather than republishing the entire dataset.
 
 The workflow is available in GitHub Actions as **Recover queued level data from public Hugging Face snapshots**. It runs weekly and can also be started manually. A run may take time because a matching level can be located inside a large shard. Unmatched levels remain pending for another source.
