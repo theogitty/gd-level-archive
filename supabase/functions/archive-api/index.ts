@@ -8,6 +8,53 @@ const serviceKey=secretKeys.default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 if(!serviceKey)throw new Error("Supabase secret API key is not configured.");
 const db=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
 async function gdb(path:string){const r=await fetch("https://gdbrowser.com/api"+path);const t=await r.text();if(!r.ok)throw Error("GDBrowser returned HTTP "+r.status+": "+t.slice(0,160));try{return JSON.parse(t)}catch{throw Error("GDBrowser returned invalid JSON.")}}
+function archiveAdminAuthorized(req:Request){
+ const expected=Deno.env.get("MANUAL_UPLOAD_SECRET")||"";
+ const supplied=req.headers.get("x-archive-admin-token")||"";
+ if(!expected||!supplied)return false;
+ const a=new TextEncoder().encode(expected),b=new TextEncoder().encode(supplied);
+ let mismatch=a.length^b.length;
+ for(let i=0;i<Math.max(a.length,b.length);i++)mismatch|=(a[i]||0)^(b[i]||0);
+ return mismatch===0;
+}
+function hexDigest(value:ArrayBuffer){
+ return [...new Uint8Array(value)].map(x=>x.toString(16).padStart(2,"0")).join("");
+}
+function boomlingsHash1(encoded:string){
+ let material="";
+ if(encoded.length<41)material=encoded;
+ else{
+  const sample=Array(40).fill("?");
+  const stride=Math.floor(encoded.length/40);
+  for(let i=0;i<40;i++)sample[i]=encoded[i*stride];
+  material=sample.join("");
+ }
+ return material+"xI25fpAapCQg";
+}
+async function decodeBoomlingsGzip(encoded:string){
+ if(!encoded||encoded.length>16_000_000)throw Error("Compressed level data is missing or exceeds the 16 MB limit.");
+ let normalized=encoded.replace(/-/g,"+").replace(/_/g,"/");
+ normalized+="=".repeat((4-(normalized.length%4))%4);
+ let binary:string;
+ try{binary=atob(normalized)}catch{throw Error("Boomlings level string is not valid Base64.");}
+ const compressed=Uint8Array.from(binary,c=>c.charCodeAt(0));
+ const stream=new Response(compressed).body!.pipeThrough(new DecompressionStream("gzip"));
+ const reader=stream.getReader(),chunks:Uint8Array[]=[];
+ let size=0;
+ while(true){
+  const {value,done}=await reader.read();
+  if(done)break;
+  size+=value.byteLength;
+  if(size>16*1024*1024){await reader.cancel();throw Error("Decompressed level data exceeds the 16 MB safety limit.");}
+  chunks.push(value);
+ }
+ const bytes=new Uint8Array(size);let offset=0;
+ for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+ let levelData="";
+ try{levelData=new TextDecoder("utf-8",{fatal:true}).decode(bytes)}catch{throw Error("Decoded level data is not valid UTF-8.");}
+ if(bytes.byteLength<20||!levelData.includes(",")||!levelData.includes(";"))throw Error("Decoded level data failed structural validation.");
+ return {levelData,bytes};
+}
 async function normalizeInput(v:string){
  let id=v.trim();try{const u=new URL(id);if(!["gdbrowser.com","www.gdbrowser.com"].includes(u.hostname))throw Error();id=u.pathname.split("/").filter(Boolean).pop()||""}catch{}
  if(!/^[0-9]{1,12}$/.test(id))throw Error("Only numeric level IDs and GDBrowser level links are supported.");
@@ -26,6 +73,20 @@ Deno.serve(async(req)=>{
    if(pending.error)throw pending.error;if(uploaded.error)throw uploaded.error;
    return reply({ok:true,database:"reachable",pending:pending.count||0,uploaded:uploaded.count||0,checkedAt:new Date().toISOString()});
   }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database health check failed."},503)}
+ }
+ if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){
+  if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
+  try{
+   const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||25)||25));
+   const cutoff=Date.now()-6*60*60*1000;
+   const {data,count,error}=await db.from("levels")
+    .select("level_id,title,likes,submitted_at,metadata_json,last_checked_at,last_error",{count:"exact"})
+    .eq("status","pending").is("level_data",null)
+    .or("last_checked_at.is.null,last_checked_at.lt."+cutoff)
+    .order("submitted_at",{ascending:true}).order("level_id",{ascending:true}).limit(limit);
+   if(error)throw error;
+   return reply({ok:true,eligibleCount:count||0,items:data||[],retryCooldownHours:6});
+  }catch(e){console.error("acquisition queue",e);return reply({ok:false,error:"Could not read the acquisition queue: "+String(e?.message||e).slice(0,220)},503)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/manual-pending")){
   try{
@@ -119,6 +180,63 @@ Deno.serve(async(req)=>{
    return reply({error:"GitHub rejected the workflow dispatch (HTTP "+dispatch.status+"): "+detail},502);
   }
   return reply({accepted:true,message:"Manual upload check queued. It will process as many eligible levels as the runtime safety window and Internet Archive limits allow.",requestedAt:new Date(now).toISOString()});
+ }
+ if(req.method==="POST"&&path.endsWith("/levels/acquisition-result")){
+  if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
+  try{
+   const raw=await req.text();if(raw.length>4_000)return reply({error:"Request is too large."},413);
+   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
+   const id=String(body.id||"");
+   if(!/^[0-9]{1,12}$/.test(id))return reply({error:"Invalid level ID."},400);
+   if(body.result!=="unavailable")return reply({error:"Only a confirmed unavailable-level result can be recorded."},400);
+   const detail=String(body.detail||"Boomlings returned no downloadable level.").slice(0,300);
+   const {data,error}=await db.from("levels")
+    .update({last_checked_at:Date.now(),last_error:"Boomlings acquisition: "+detail})
+    .eq("level_id",id).eq("status","pending").is("level_data",null).select("level_id");
+   if(error)throw error;
+   return reply({ok:true,updated:Array.isArray(data)&&data.length===1,id});
+  }catch(e){console.error("acquisition result",e);return reply({ok:false,error:"Could not record the acquisition result."},503)}
+ }
+ if(req.method==="POST"&&path.endsWith("/levels/acquisition-import")){
+  if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
+  try{
+   const raw=await req.text();if(raw.length>20_000_000)return reply({error:"Compressed level import exceeds the 20 MB request limit."},413);
+   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
+   const id=String(body.id||""),reportedId=String(body.reportedLevelId||"");
+   const encoded=typeof body.encodedLevelString==="string"?body.encodedLevelString:"";
+   const suppliedHash=String(body.hash1||"").toLowerCase();
+   if(!/^[0-9]{1,12}$/.test(id)||reportedId!==id)return reply({error:"Requested and returned level IDs do not match."},400);
+   if(!/^[a-f0-9]{40}$/.test(suppliedHash))return reply({error:"The Boomlings integrity hash is missing or malformed."},400);
+   const expectedHash=hexDigest(await crypto.subtle.digest("SHA-1",new TextEncoder().encode(boomlingsHash1(encoded))));
+   if(expectedHash!==suppliedHash)return reply({error:"Boomlings hash1 verification failed on the archive server."},422);
+   const decoded=await decodeBoomlingsGzip(encoded);
+   const {data:existing,error:existingError}=await db.from("levels").select("level_id,status,level_data,metadata_json").eq("level_id",id).maybeSingle();
+   if(existingError)throw existingError;
+   if(!existing)return reply({error:"This level is not present in the archive queue."},404);
+   if(existing.status!=="pending")return reply({error:"This level is not pending; archived rows cannot be replaced."},409);
+   if(existing.level_data!==null)return reply({error:"This pending level already has playable data; refusing to overwrite it."},409);
+   const oldMeta=existing.metadata_json&&typeof existing.metadata_json==="object"?existing.metadata_json:{};
+   const levelDigest=hexDigest(await crypto.subtle.digest("SHA-256",decoded.bytes));
+   const metadata={
+    ...oldMeta,
+    dataAcquisition:{
+     source:"boomlings-official",
+     endpoint:"downloadGJLevel22.php",
+     gameVersion:22,
+     binaryVersion:51,
+     countIncrementRequested:false,
+     retrievedAt:new Date().toISOString(),
+     responseHash1:suppliedHash,
+     levelDataSha256:levelDigest,
+     validation:"requested-id, gzip, UTF-8, structure, server hash1"
+    }
+   };
+   const {data,error}=await db.from("levels").update({level_data:decoded.levelData,metadata_json:metadata,last_checked_at:null,last_error:null})
+    .eq("level_id",id).eq("status","pending").is("level_data",null).select("level_id");
+   if(error)throw error;
+   if(!Array.isArray(data)||data.length!==1)return reply({error:"The queue row changed during import; no existing playable data was overwritten."},409);
+   return reply({ok:true,imported:true,id,decodedBytes:decoded.bytes.byteLength,source:"boomlings-official",message:"Verified playable data saved. The existing hourly uploader will handle archival."});
+  }catch(e){console.error("acquisition import",e);return reply({ok:false,error:"Playable level import failed: "+String(e?.message||e).slice(0,240)},422)}
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  try{
