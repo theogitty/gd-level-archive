@@ -4,15 +4,42 @@
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { Buffer } from "node:buffer";
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 const BOOMLINGS_URL = "https://www.boomlings.com/database/downloadGJLevel22.php";
+const CATALOGUE_URL = "https://www.boomlings.com/database/getGJLevels21.php";
 const COMMON_SECRET = "Wmfd2893gb7";
 const HASH_SALT = "xI25fpAapCQg";
 const ARCHIVE_API = "https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const REQUEST_DELAY_MS = 5_000;
+const CATALOGUE_DELAY_MS = 1_250;
+const DISCOVERY_INTERVAL_MS = 30 * 60 * 1_000;
+const DISCOVERY_STATE_PATH = resolve(process.cwd(), "gdla-discovery-state.json");
+const CATALOGUE_SORTS = [
+  { type: 4, name: "recent", keepScanning: true },
+  { type: 2, name: "most-liked" },
+  { type: 1, name: "most-downloaded" },
+  { type: 3, name: "trending" },
+  { type: 6, name: "featured" },
+  { type: 7, name: "magic" },
+  { type: 11, name: "awarded" },
+  { type: 16, name: "hall-of-fame" },
+  { type: 15, name: "gd-world-liked" },
+  { type: 17, name: "gd-world-featured" },
+  { type: 21, name: "daily-history" },
+  { type: 22, name: "weekly-history" },
+  { type: 23, name: "event-history" },
+  { type: 28, name: "gd-lite-weekly" },
+  { type: 29, name: "gd-lite-bonus" },
+  { type: 31, name: "hyped" },
+  { type: 32, name: "past-daily-history" },
+  { type: 33, name: "past-weekly-history" },
+  { type: 34, name: "past-event-history" },
+];
 const QUEUE_PAGE_SIZE = 50;
 const DEFAULT_MAX_LEVELS = 100;
-const MAX_RAW_LEVEL_BYTES = 16 * 1024 * 1024;
+const MAX_RAW_LEVEL_BYTES = 32 * 1024 * 1024;
 
 function parsePairs(section, separator = ":") {
   const result = {};
@@ -33,6 +60,244 @@ function parsePairs(section, separator = ":") {
     index += 1;
   }
   return result;
+}
+
+function parseCatalogueResponse(responseText, httpStatus, sort) {
+  const text = String(responseText ?? "");
+  if (httpStatus === 403 && /error code:\\s*1005|error\\s*1005/i.test(text)) {
+    return { kind: "blocked", reason: "Cloudflare ASN error 1005" };
+  }
+  if (httpStatus === 403) return { kind: "blocked", reason: "HTTP 403 from the catalogue endpoint" };
+  if (httpStatus === 429 || /error code:\\s*1015|error\\s*1015/i.test(text)) {
+    return { kind: "rate-limited", reason: "Catalogue rate limit response" };
+  }
+  if (httpStatus < 200 || httpStatus >= 300) {
+    return { kind: "http-error", reason: "Catalogue HTTP " + httpStatus };
+  }
+  if (text.trim() === "-1" || !text.trim()) return { kind: "empty", records: [], total: 0, amount: 0 };
+
+  const sections = text.split("#");
+  if (sections.length < 4) return { kind: "invalid", reason: "Catalogue response did not contain all expected sections." };
+  const creators = new Map();
+  for (const item of (sections[1] || "").split("|")) {
+    if (!item) continue;
+    const fields = item.split(":");
+    if (/^\\d+$/.test(fields[0] || "") && fields[1]) creators.set(String(fields[0]), fields[1]);
+  }
+
+  const difficultyNames = { 10: "Easy", 20: "Normal", 30: "Hard", 40: "Harder", 50: "Insane" };
+  const demonNames = { 3: "Easy Demon", 4: "Medium Demon", 0: "Hard Demon", 5: "Insane Demon", 6: "Extreme Demon" };
+  const lengthNames = { 0: "Tiny", 1: "Short", 2: "Medium", 3: "Long", 4: "XL", 5: "Platformer" };
+  const records = [];
+  for (const item of (sections[0] || "").split("|")) {
+    if (!item) continue;
+    const fields = parsePairs(item);
+    const id = String(fields[1] ?? "");
+    if (!/^\\d{1,12}$/.test(id)) continue;
+    const playerId = String(fields[6] ?? "");
+    const isDemon = String(fields[17] ?? "0") === "1";
+    const demonDifficulty = Number(fields[43] ?? 0);
+    const normalDifficulty = Number(fields[9] ?? 0);
+    let description = "";
+    try {
+      const encoded = String(fields[3] ?? "");
+      description = encoded ? Buffer.from(encoded, "base64url").toString("utf8").slice(0, 4000) : "";
+    } catch {}
+    records.push({
+      id,
+      name: String(fields[2] ?? "").slice(0, 500),
+      description,
+      author: creators.get(playerId) || "",
+      playerID: playerId,
+      difficulty: isDemon ? (demonNames[demonDifficulty] || "Demon") : (difficultyNames[normalDifficulty] || "Unrated"),
+      length: lengthNames[Number(fields[15])] || "Unknown",
+      stars: Number(fields[18] ?? 0) || 0,
+      likes: Number(fields[14] ?? 0) || 0,
+      downloads: Number(fields[10] ?? 0) || 0,
+      version: Number(fields[5] ?? 0) || 0,
+      officialSong: Number(fields[35] ?? 0) || 0,
+      demon: isDemon,
+      demonDifficulty,
+      epicValue: Number(fields[42] ?? 0) || 0,
+      objects: Number(fields[45] ?? 0) || 0,
+      catalogSort: sort.type,
+      catalogSortName: sort.name,
+      serverFields: fields,
+    });
+  }
+
+  const pageInfo = (sections[3] || "").split(":").map((value) => Number.parseInt(value, 10));
+  if (pageInfo.length < 3 || pageInfo.some((value) => !Number.isFinite(value) || value < 0)) {
+    return { kind: "invalid", reason: "Catalogue page information was missing or malformed." };
+  }
+  return {
+    kind: "ok",
+    records,
+    total: pageInfo[0],
+    offset: pageInfo[1],
+    amount: pageInfo[2],
+  };
+}
+
+async function fetchCataloguePage(sort, page) {
+  const body = new URLSearchParams({
+    secret: COMMON_SECRET,
+    gameVersion: "22",
+    binaryVersion: "51",
+    gdw: "0",
+    type: String(sort.type),
+    diff: "-2",
+    demonFilter: "-1",
+    len: "-",
+    page: String(page),
+    total: "0",
+    str: "",
+  });
+  const response = await fetch(CATALOGUE_URL, {
+    method: "POST",
+    headers: { "User-Agent": "", "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+    redirect: "follow",
+    signal: AbortSignal.timeout(30_000),
+  });
+  return parseCatalogueResponse(await response.text(), response.status, sort);
+}
+
+async function readDiscoveryState() {
+  try {
+    const state = JSON.parse(await readFile(DISCOVERY_STATE_PATH, "utf8"));
+    if (state?.version === 1 && state.sorts && typeof state.sorts === "object") return state;
+  } catch {}
+  return { version: 1, lastRunAt: null, sorts: {} };
+}
+
+async function writeDiscoveryState(state) {
+  await writeFile(DISCOVERY_STATE_PATH, JSON.stringify(state, null, 2) + "\\n", "utf8");
+}
+
+function nextCataloguePage(sort, progress, result, currentPage) {
+  if (result.kind === "empty" || result.total <= 0 || result.amount <= 0) {
+    return sort.keepScanning ? 1 : 0;
+  }
+  const totalPages = Math.ceil(result.total / result.amount);
+  const next = currentPage + 1;
+  if (next >= totalPages) return sort.keepScanning ? 1 : 0;
+  return next;
+}
+
+async function sendDiscoveredRecords(token, records) {
+  if (!records.length) return { saved: 0, duplicates: 0, deferred: 0 };
+  return await apiRequest("/levels/acquisition-discover", token, {
+    method: "POST",
+    body: JSON.stringify({ levels: records }),
+    signal: AbortSignal.timeout(60_000),
+  });
+}
+
+async function runCatalogueDiscovery(token, pagesPerSort) {
+  const state = await readDiscoveryState();
+  let pageRequests = 0;
+  let discovered = 0;
+  let inserted = 0;
+  let duplicates = 0;
+  let deferred = 0;
+
+  console.log("Starting public catalogue discovery across " + CATALOGUE_SORTS.length + " catalogue categories.");
+  console.log("Catalogue requests are spaced at least " + CATALOGUE_DELAY_MS + " ms apart.");
+  const work = [];
+
+  // Always re-check the newest recent page so newly published levels enter the queue.
+  const recent = CATALOGUE_SORTS.find((item) => item.type === 4);
+  work.push({ sort: recent, page: 0, head: true });
+
+  for (const sort of CATALOGUE_SORTS) {
+    const progress = state.sorts[String(sort.type)] || {};
+    if (progress.complete && !sort.keepScanning) continue;
+    let page = Number.isSafeInteger(progress.nextPage) ? progress.nextPage : (sort.keepScanning ? 1 : 0);
+    if (sort.keepScanning && page === 0) page = 1;
+    for (let i = 0; i < pagesPerSort; i++) {
+      work.push({ sort, page: page + i, head: false });
+    }
+  }
+
+  const seenPage = new Set();
+  for (const item of work) {
+    const key = item.sort.type + ":" + item.page;
+    if (seenPage.has(key)) continue;
+    seenPage.add(key);
+    const result = await fetchCataloguePage(item.sort, item.page);
+    pageRequests++;
+    if (result.kind === "blocked" || result.kind === "rate-limited" || result.kind === "http-error" || result.kind === "invalid") {
+      console.error("Catalogue discovery stopped: " + result.reason + ". No network retry or route change was attempted.");
+      state.lastRunAt = new Date().toISOString();
+      await writeDiscoveryState(state);
+      return { ok: false, disabled: true, reason: result.reason, pageRequests, discovered, inserted };
+    }
+
+    if (result.kind === "empty") {
+      if (!item.head) {
+        const progress = state.sorts[String(item.sort.type)] || {};
+        state.sorts[String(item.sort.type)] = {
+          nextPage: nextCataloguePage(item.sort, progress, result, item.page),
+          complete: !item.sort.keepScanning,
+          lastPageAt: new Date().toISOString(),
+        };
+      }
+    } else if (result.records.length) {
+      const response = await sendDiscoveredRecords(token, result.records);
+      discovered += result.records.length;
+      inserted += Number(response.saved || 0);
+      duplicates += Number(response.duplicates || 0);
+      deferred += Number(response.deferred || 0);
+      if (!item.head) {
+        const progress = state.sorts[String(item.sort.type)] || {};
+        state.sorts[String(item.sort.type)] = {
+          nextPage: nextCataloguePage(item.sort, progress, result, item.page),
+          total: result.total,
+          complete: !item.sort.keepScanning && item.page + 1 >= Math.ceil(result.total / Math.max(1, result.amount)),
+          lastPageAt: new Date().toISOString(),
+        };
+      } else {
+        const progress = state.sorts[String(item.sort.type)] || {};
+        state.sorts[String(item.sort.type)] = {
+          ...progress,
+          nextPage: Math.max(1, Number(progress.nextPage) || 1),
+          total: result.total,
+          lastHeadAt: new Date().toISOString(),
+        };
+      }
+    } else if (!item.head) {
+      const progress = state.sorts[String(item.sort.type)] || {};
+      state.sorts[String(item.sort.type)] = {
+        nextPage: nextCataloguePage(item.sort, progress, result, item.page),
+        total: result.total,
+        complete: !item.sort.keepScanning && item.page + 1 >= Math.ceil(result.total / Math.max(1, result.amount)),
+        lastPageAt: new Date().toISOString(),
+      };
+    }
+
+    state.lastRunAt = new Date().toISOString();
+    await writeDiscoveryState(state);
+    console.log("CATALOGUE " + item.sort.name + " page " + item.page +
+      ": " + result.records.length + " records; queue added " + (item.head ? "via recent-head scan" : "via paginated scan") + ".");
+    await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+  }
+
+  state.lastRunAt = new Date().toISOString();
+  await writeDiscoveryState(state);
+  const summary = { pageRequests, discovered, inserted, duplicates, deferred };
+  console.log("CATALOGUE DISCOVERY SUMMARY " + JSON.stringify(summary));
+  return { ok: true, disabled: false, ...summary };
+}
+
+function parseCatalogPages(argv) {
+  const index = argv.indexOf("--catalog-pages");
+  if (index === -1) return 1;
+  const value = Number(argv[index + 1]);
+  if (!Number.isSafeInteger(value) || value < 1 || value > 10) {
+    throw new Error("--catalog-pages must be an integer from 1 to 10.");
+  }
+  return value;
 }
 
 function hash1ForEncodedLevel(encodedLevelString) {
@@ -226,6 +491,19 @@ function selfTest() {
   if (parseBoomlingsResponse("-1", 200, id).kind !== "unavailable") {
     throw new Error("Self-test failed: unavailable-level classification.");
   }
+  const searchFixture = [
+    "1:128:2:Example:3:VGVzdCBkZXNjcmlwdGlvbg==:5:22:6:123:9:30:10:999:14:55:15:3:17:0:18:7:35:1:42:0:43:0:45:500",
+    "123:Creator:456",
+    "",
+    "1:0:1",
+    "hash"
+  ].join("#");
+  const catalogue = parseCatalogueResponse(searchFixture, 200, { type: 4, name: "recent" });
+  if (catalogue.kind !== "ok" || catalogue.records.length !== 1 ||
+      catalogue.records[0].id !== "128" || catalogue.records[0].author !== "Creator" ||
+      catalogue.records[0].difficulty !== "Hard" || catalogue.total !== 1) {
+    throw new Error("Self-test failed: catalogue parsing: " + JSON.stringify(catalogue));
+  }
   console.log("SELF-TEST PASSED: response parsing, gzip decode, ID matching, hash1 validation and stop conditions.");
 }
 
@@ -309,6 +587,9 @@ async function main() {
   if (argv.includes("--self-test")) return selfTest();
   const maxLevels = parseMax(argv);
   const watch = argv.includes("--watch");
+  const discover = watch || argv.includes("--discover");
+  const noDiscover = argv.includes("--no-discover");
+  const pagesPerSort = parseCatalogPages(argv);
   const pollMinutes = parsePollMinutes(argv);
   const token = await promptHiddenSecret();
   if (!token) throw new Error("An owner passphrase is required.");
@@ -316,13 +597,25 @@ async function main() {
   console.log("Requests will be sequential, at least 5 seconds apart (about 12 per minute).");
   console.log("No player account credentials or download-count increment are used.");
   if (watch) {
-    console.log("Continuous mode is enabled. The worker will poll for new missing-data rows every " +
+    console.log("Continuous mode is enabled. Public catalogue discovery runs every 30 minutes; queue checks run every " +
       pollMinutes + " minute(s) when the queue is empty.");
     console.log("Keep this terminal open and the laptop awake while you want acquisition to continue.");
     console.log("Press Ctrl+C to stop.");
   }
 
+  let catalogueDisabled = noDiscover;
   while (true) {
+    if (discover && !catalogueDisabled) {
+      const state = await readDiscoveryState();
+      const lastRun = Date.parse(state.lastRunAt || "1970-01-01T00:00:00.000Z");
+      if (!watch || Date.now() - lastRun >= DISCOVERY_INTERVAL_MS) {
+        const catalogueResult = await runCatalogueDiscovery(token, pagesPerSort);
+        if (catalogueResult.disabled) {
+          catalogueDisabled = true;
+          console.error("Automatic catalogue discovery is disabled for this session; existing missing-data queue downloads can still continue if the download endpoint is reachable.");
+        }
+      }
+    }
     const initial = await getQueue(token);
     if (!Array.isArray(initial.items)) throw new Error("Archive API did not return an acquisition queue.");
     if (!initial.items.length) {
