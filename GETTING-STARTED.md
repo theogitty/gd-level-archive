@@ -33,6 +33,8 @@ Instead, the workflow:
 
 This workflow does not create new queue entries, overwrite existing playable data, mark anything archived, or upload to Internet Archive. The normal hourly uploader handles successful imports.
 
+The workflow also checks eight specific `.gmd` backups from [moferryt/gd_prompt_to_level](https://huggingface.co/datasets/moferryt/gd_prompt_to_level), which is tagged with the MIT licence. It downloads only a backup whose ID is still pending without data, parses the plist, verifies that the embedded ID matches the manifest, decompresses and validates the full level string, and then uses the same guarded database write. These are a small curated supplement, not a complete level catalogue.
+
 After those two snapshots are checked, the same workflow also queries the independent `kuzheren/geometry-dash-retro-levels` dataset for remaining older IDs (below 11 million). It uses the Hugging Face dataset filter to request only those specific records, validates the returned level string, and fills only a pending row whose playable-data field is still empty. It does not use GDHistory.
 
 
