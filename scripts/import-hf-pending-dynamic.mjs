@@ -518,7 +518,10 @@ async function main() {
     imported: counts.imported,
     skipped: counts.skipped,
     fullDataShardsScanned: counts.shards,
-    failedShards: counts.failedShards,\n    retroImported: counts.retroImported,\n    retroInvalid: counts.retroInvalid,\n    retroQueryErrors: counts.retroQueryErrors,
+    failedShards: counts.failedShards,
+    retroImported: counts.retroImported,
+    retroInvalid: counts.retroInvalid,
+    retroQueryErrors: counts.retroQueryErrors,
     missingDataRowsStillUnmatched: remainingIds.size,
     note: "Only existing pending rows with NULL level_data were eligible. No new queue entries or Internet Archive uploads were made.",
   }));
