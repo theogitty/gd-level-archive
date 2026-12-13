@@ -64,7 +64,7 @@ jobs:
                 process.exit(1);
               }
               for (const row of x.rows) {
-                if (!/^\\d{1,12}$/.test(String(row.id)) || typeof row.blocker !== "string" ||
+                if (!/^[0-9]{1,12}$/.test(String(row.id)) || typeof row.blocker !== "string" ||
                     typeof row.title !== "string" || typeof row.author !== "string") {
                   console.error("Manual-pending worksheet row invalid:", row);
                   process.exit(1);
