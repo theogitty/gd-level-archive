@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>GD Level Archive</title>
 <style>
 :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b0b0e;color:#f2f2f5}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}main{width:min(100%,600px)}header{display:flex;justify-content:flex-end;margin-bottom:24px}a{color:#aaa;text-decoration:none;font-size:13px}a:hover{color:white}textarea{width:100%;min-height:170px;resize:vertical;border:1px solid #34343d;border-radius:12px;background:#15151b;color:#f4f4f6;padding:16px;font:inherit;line-height:1.5}button{margin-top:12px;border:0;border-radius:9px;background:#eee;color:#111;padding:11px 18px;font-weight:700;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.note{font-size:12px;color:#777;line-height:1.6;margin-top:24px}
-input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd}h2{font-size:18px;margin:0 0 8px}section{margin-top:28px;padding-top:22px;border-top:1px solid #292930}section p{color:#aaa;font-size:13px;line-height:1.55}#gdexStatus{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.catalogue-controls{display:grid;grid-template-columns:1fr;gap:7px;margin:14px 0}.catalogue-controls label{font-size:12px;color:#aaa}.catalogue-controls input,.catalogue-controls select{width:100%;padding:11px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.catalogue-list{max-height:520px;overflow:auto;border-top:1px solid #292930}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px solid #24242b}.backup-row strong{display:block;font-size:13px;font-weight:650}.backup-meta{font-size:11px;color:#85858f;margin-top:3px}.backup-link{flex-shrink:0;border:1px solid #454550;border-radius:8px;padding:8px 10px;color:#eee;text-decoration:none;font-size:12px}.backup-archived{flex-shrink:0;color:#83c99a;font-size:11px}.backup-link:hover{border-color:#aaa;color:#fff}</style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@gd_level_archive_" target="_blank" rel="noopener">Internet Archive profile</a></header>
+input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd}h2{font-size:18px;margin:0 0 8px}section{margin-top:28px;padding-top:22px;border-top:1px solid #292930}section p{color:#aaa;font-size:13px;line-height:1.55}#gdexStatus{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.catalogue-controls{display:grid;grid-template-columns:1fr;gap:7px;margin:14px 0}.catalogue-controls label{font-size:12px;color:#aaa}.catalogue-controls input,.catalogue-controls select{width:100%;padding:11px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.catalogue-list{max-height:520px;overflow:auto;border-top:1px solid #292930}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px solid #24242b}.backup-row strong{display:block;font-size:13px;font-weight:650}.backup-meta{font-size:11px;color:#85858f;margin-top:3px}.backup-link{flex-shrink:0;border:1px solid #454550;border-radius:8px;padding:8px 10px;color:#eee;text-decoration:none;font-size:12px}.backup-archived{flex-shrink:0;color:#83c99a;font-size:11px}.backup-link:hover{border-color:#aaa;color:#fff}.manual-sheet-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:14px 0}.manual-sheet-controls label{font-size:12px;color:#aaa}.manual-sheet-controls input{width:100%;padding:10px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.manual-sheet-wrap{width:100%;overflow:auto;border:1px solid #292930;border-radius:10px}.manual-sheet{width:100%;min-width:760px;border-collapse:collapse;font-size:12px;text-align:left}.manual-sheet th,.manual-sheet td{padding:10px 11px;border-bottom:1px solid #292930;vertical-align:top}.manual-sheet th{position:sticky;top:0;background:#17171e;color:#aaa;font-weight:650}.manual-sheet td{color:#ddd;line-height:1.45}.manual-sheet tr:last-child td{border-bottom:0}.manual-sheet .blocker{color:#f0bd76;min-width:230px;max-width:380px;overflow-wrap:anywhere}.manual-sheet .ready{color:#83c99a}.manual-sheet a{color:#b9c9ef;text-decoration:underline}.manual-sheet-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.manual-sheet-footer button{margin-top:0}.manual-sheet-empty{padding:14px;color:#888;font-size:13px}.manual-sheet-count{font-size:12px;color:#aaa}</style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@gd_level_archive_" target="_blank" rel="noopener">Internet Archive profile</a></header>
 <!-- Local save import support enabled; deploy revision 2026-12-12 -->
 <h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
 <section aria-labelledby="manual-upload-heading">
@@ -50,7 +50,24 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div style="text-align:right"><button id="importLocalLevels" type="button">Import matching local levels</button></div>
 <p id="localLevelStatus" role="status" aria-live="polite"></p>
 </section>
-<p class="note">You can submit individual level IDs, GDBrowser level links, or creator profile links. Known IDs are skipped. The hourly uploader processes up to 15 levels that already contain full imported level data. Automatic Boomlings retrieval is paused because its API has returned HTTP 403; levels without full data stay pending and are not marked archived. In-game curated-list imports are not currently supported.</p>
+<p class="note">You can submit individual level IDs, GDBrowser level links, or creator profile links. Known IDs are skipped. Individual IDs are tracked separately from creator-profile imports, which are returned in likes order. The hourly uploader can select up to 10,000 eligible levels per run, subject to its runtime safety limits and Internet Archive rationing. Automatic Boomlings retrieval is paused while its access restriction is investigated; levels without full data stay pending and are not marked archived. In-game curated-list imports are not currently supported.</p>
+<section aria-labelledby="manual-pending-heading">
+<h2 id="manual-pending-heading">Manually added pending levels — upload blockers</h2>
+<p>This worksheet lists levels submitted individually by numeric ID or a direct level link. It excludes creator-profile imports, which are fetched in likes order. Rows are ordered by submission time, not by likes. The blocker column explains why each pending level has not yet been archived.</p>
+<div class="manual-sheet-controls">
+ <div><label for="manualPendingSearch">Search this worksheet</label><input id="manualPendingSearch" type="search" placeholder="Search level, ID, creator, or blocker"></div>
+ <button id="manualPendingRefresh" type="button">Refresh</button>
+</div>
+<p id="manualPendingStatus" role="status" aria-live="polite">Loading manually added pending levels…</p>
+<div class="manual-sheet-wrap">
+ <table class="manual-sheet" aria-label="Manually added pending levels and upload blockers">
+  <thead><tr><th>Level</th><th>Level ID</th><th>Creator</th><th>Likes</th><th>Added (UTC)</th><th>Why it has not uploaded</th></tr></thead>
+  <tbody id="manualPendingRows"><tr><td colspan="6" class="manual-sheet-empty">Loading…</td></tr></tbody>
+ </table>
+</div>
+<div class="manual-sheet-footer"><span id="manualPendingCount" class="manual-sheet-count"></span><button id="manualPendingCsv" type="button" disabled>Download spreadsheet (.csv)</button></div>
+<p class="note">The CSV opens in spreadsheet applications such as Excel and Google Sheets. It contains the same filtered rows shown here. “Missing playable level data” means the uploader has no complete level string to convert into an archive file; it is not an Internet Archive upload failure.</p>
+</section>
 </main><script>
 const API="https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const healthLabel=document.getElementById("archiveHealth");
@@ -120,7 +137,7 @@ function normalizeProfileLevels(data,profile){
   return {id,name:String(item.name||item.title||""),title:String(item.name||item.title||""),likes:item.disliked?-Math.abs(likes):likes,
    author:String(item.author||item.creator||profile.name),description:String(item.description||""),playerID:String(item.playerID||profile.playerID),
    accountID:String(item.accountID||profile.accountID),difficulty:String(item.difficultyFace||item.difficulty||""),length:String(item.length||""),
-   stars:Number(item.stars||0),gameVersion:String(item.gameVersion||""),downloads:Number(item.downloads||0),version:Number(item.version||1),officialSong:Number(item.officialSong||0),customSong:String(item.customSong||"0"),twoPlayer:Boolean(item.twoPlayer),auto:String(item.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(item.verifiedCoins),starsRequested:Number(item.starsRequested||0),epicValue:Number(item.epicValue||0),demonType:Number(item.demonType||0),objects:Number(item.objects||0),timestamp:Number(item.timestamp||0),uploadDate:String(item.uploadDate||item.uploaded||item.date||item.createdAt||"")};
+   stars:Number(item.stars||0),gameVersion:String(item.gameVersion||""),downloads:Number(item.downloads||0),version:Number(item.version||1),officialSong:Number(item.officialSong||0),customSong:String(item.customSong||"0"),twoPlayer:Boolean(item.twoPlayer),auto:String(item.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(item.verifiedCoins),starsRequested:Number(item.starsRequested||0),epicValue:Number(item.epicValue||0),demonType:Number(item.demonType||0),objects:Number(item.objects||0),timestamp:Number(item.timestamp||0),uploadDate:String(item.uploadDate||item.uploaded||item.date||item.createdAt||""),submissionMethod:"creator-profile-likes"};
  }).filter(Boolean);
 }
 async function resolveProfile(item){
@@ -156,7 +173,7 @@ async function getLevelMetadata(id){
  return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),
   author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),
   difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),
-  uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
+  uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||""),submissionMethod:"manual-id"};
 }
 async function checkKnown(ids){
  const known=new Set();
@@ -502,4 +519,74 @@ if(catalogueSearch&&catalogueCreator&&catalogueStatus&&catalogueList){
   })
   .catch(error=>{cataloguePriorityStatus.textContent="GDHistory request status is unavailable ("+(error.message||String(error))+")."});
 }
+
+const manualPendingRows=document.getElementById("manualPendingRows");
+const manualPendingStatus=document.getElementById("manualPendingStatus");
+const manualPendingSearch=document.getElementById("manualPendingSearch");
+const manualPendingCount=document.getElementById("manualPendingCount");
+const manualPendingCsv=document.getElementById("manualPendingCsv");
+const manualPendingRefresh=document.getElementById("manualPendingRefresh");
+let manualPendingData=[];
+function manualPendingCsvCell(value){return '"'+String(value??"").replace(/"/g,'""')+'"'}
+function renderManualPendingSheet(){
+ const query=manualPendingSearch.value.trim().toLowerCase();
+ const visible=manualPendingData.filter(row=>[row.title,row.id,row.author,row.likes,row.blocker].some(v=>String(v??"").toLowerCase().includes(query)));
+ manualPendingRows.replaceChildren();
+ if(!visible.length){
+  const tr=document.createElement("tr"),td=document.createElement("td");
+  td.colSpan=6;td.className="manual-sheet-empty";td.textContent=manualPendingData.length?"No manually added pending levels match this search.":"There are currently no manually added pending levels.";
+  tr.append(td);manualPendingRows.append(tr);
+ }else{
+  for(const row of visible){
+   const tr=document.createElement("tr");
+   const cells=[
+    {value:row.title||"Untitled level",html:true},
+    {value:row.id,html:true},
+    {value:row.author||"Unknown creator"},
+    {value:Number(row.likes||0).toLocaleString("en-US")},
+    {value:row.submittedAt?new Date(row.submittedAt).toLocaleString("en-GB",{timeZone:"UTC",hour12:false})+" UTC":"Unknown"},
+    {value:row.blocker,blocker:true}
+   ];
+   for(let i=0;i<cells.length;i++){
+    const td=document.createElement("td"),cell=cells[i];
+    if(i===0){
+     const a=document.createElement("a");a.href="https://gdbrowser.com/"+encodeURIComponent(row.id);a.target="_blank";a.rel="noopener";a.textContent=cell.value;td.append(a);
+    }else if(i===1){
+     const a=document.createElement("a");a.href="https://gdbrowser.com/"+encodeURIComponent(row.id);a.target="_blank";a.rel="noopener";a.textContent=cell.value;td.append(a);
+    }else td.textContent=cell.value;
+    if(cell.blocker)td.className=row.hasPlayableData?"ready":"blocker";
+    tr.append(td);
+   }
+   manualPendingRows.append(tr);
+  }
+ }
+ manualPendingCount.textContent=visible.length+" shown · "+manualPendingData.length+" manually added pending level(s) total";
+ manualPendingCsv.disabled=visible.length===0;
+ manualPendingCsv.onclick=()=>{
+  const header=["Level","Level ID","Creator","Likes","Added (UTC)","Upload blocker"];
+  const records=visible.map(row=>[row.title,row.id,row.author,row.likes,row.submittedAt?new Date(row.submittedAt).toISOString():"",row.blocker]);
+  const csv=[header,...records].map(line=>line.map(manualPendingCsvCell).join(",")).join("\r\n");
+  const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="gdla-manually-added-pending-levels.csv";a.click();URL.revokeObjectURL(url);
+ };
+}
+async function loadManualPendingSheet(){
+ manualPendingRefresh.disabled=true;manualPendingStatus.textContent="Refreshing the live pending queue…";
+ try{
+  const response=await fetch(API+"/levels/manual-pending",{cache:"no-store"});
+  const result=await response.json();
+  if(!response.ok||result.ok!==true)throw Error(result.error||"Could not load manually added pending levels.");
+  manualPendingData=Array.isArray(result.rows)?result.rows:[];
+  manualPendingStatus.textContent="Live worksheet · "+manualPendingData.length+" manually submitted pending level(s) · refreshed "+new Date(result.generatedAt).toLocaleString("en-GB",{timeZone:"UTC",hour12:false})+" UTC";
+  renderManualPendingSheet();
+ }catch(error){
+  manualPendingStatus.textContent="The manual-pending worksheet is currently unavailable: "+(error.message||String(error));
+  manualPendingRows.innerHTML='<tr><td colspan="6" class="manual-sheet-empty">Could not load the live worksheet.</td></tr>';
+  manualPendingCsv.disabled=true;
+ }finally{manualPendingRefresh.disabled=false}
+}
+manualPendingSearch.addEventListener("input",renderManualPendingSheet);
+manualPendingRefresh.addEventListener("click",loadManualPendingSheet);
+loadManualPendingSheet();
 </script></body></html>
