@@ -1,6 +1,6 @@
 // Read-only test of the official Geometry Dash level-download endpoint.
 // This sends exactly one request, does not submit player credentials, and
-// deliberately omits `inc=1` so it does not request a download-count increment.
+// deliberately omits inc=1 so it does not request a download-count increment.
 import { createHash } from "node:crypto";
 import { gunzipSync, inflateSync, inflateRawSync, gzipSync } from "node:zlib";
 
@@ -17,7 +17,7 @@ function parsePairs(section, separator = ":") {
   for (const item of section.split(separator)) {
     if (index % 2 === 0) {
       const key = Number.parseInt(item, 10);
-      if (Number.isFinite(key) && /^\\d+$/.test(item)) {
+      if (Number.isFinite(key) && /^\d+$/.test(item)) {
         lastKey = key;
       } else {
         // Preserve delimiters embedded in a value (for example a description).
@@ -98,9 +98,9 @@ function inspectResponse(text, httpStatus, requestedId) {
   const hash1Present = /^[a-f0-9]{40}$/i.test(hash1);
   const hash1Matches = hash1Present && Boolean(encodedLevelString) && makeDownloadHash1(encodedLevelString) === hash1.toLowerCase();
   const idMatches = reportedId === requestedId;
-  const isCloudflare1005 = /error code:\\s*1005|error\\s*1005/i.test(text);
-  const isLevelRecord = /^\\s*1:/.test(levelSection);
-  const isRejected = /^\\s*-1(?:\\s|$)/.test(text);
+  const isCloudflare1005 = /error code:\s*1005|error\s*1005/i.test(text);
+  const isLevelRecord = /^\s*1:/.test(levelSection);
+  const isRejected = /^\s*-1(?:\s|$)/.test(text);
 
   let diagnosis = "unexpected-response";
   if (httpStatus === 403 && isCloudflare1005) diagnosis = "cloudflare-asn-block-1005";
@@ -126,7 +126,7 @@ function inspectResponse(text, httpStatus, requestedId) {
     downloadCountIncrementRequested: false,
     responseBytes: Buffer.byteLength(text),
     ...(diagnosis === "cloudflare-asn-block-1005" || diagnosis === "http-403-not-classified" || diagnosis === "unexpected-response"
-      ? { responsePrefix: text.slice(0, 120).replace(/[^\\x20-\\x7E]/g, "?") }
+      ? { responsePrefix: text.slice(0, 120).replace(/[^\x20-\x7E]/g, "?") }
       : {})
   };
 }
@@ -135,13 +135,13 @@ function selfTest() {
   const expectedId = "128";
   const plainLevel = "1,1,2,2;3,3,4,4;";
   const encoded = gzipSync(Buffer.from(plainLevel, "utf8")).toString("base64url");
-  const levelObject = `1:${expectedId}:2:Probe level:3::4:${encoded}:5:1:6:12345:18:0:19:0:27:0:38:0:41:0`;
+  const levelObject = "1:" + expectedId + ":2:Probe level:3::4:" + encoded + ":5:1:6:12345:18:0:19:0:27:0:38:0:41:0";
   const hash1 = makeDownloadHash1(encoded);
-  const syntheticResponse = `${levelObject}#${hash1}#${"a".repeat(40)}####`;
+  const syntheticResponse = levelObject + "#" + hash1 + "#" + "a".repeat(40) + "####";
   const result = inspectResponse(syntheticResponse, 200, expectedId);
 
   if (result.diagnosis !== "playable-level-data-verified") {
-    throw new Error(`Self-test failed: ${JSON.stringify(result)}`);
+    throw new Error("Self-test failed: " + JSON.stringify(result));
   }
   if (parsePairs("1:128:2:Example:3:a:b:4:test")[3] !== "a:b") {
     throw new Error("Self-test failed: colon-containing values were not preserved.");
@@ -161,7 +161,7 @@ async function main() {
   }
 
   const requestedId = args[0] ?? DEFAULT_LEVEL_ID;
-  if (!/^\\d{1,12}$/.test(requestedId) || requestedId === "0") {
+  if (!/^\d{1,12}$/.test(requestedId) || requestedId === "0") {
     throw new Error("Level ID must be a positive numeric Geometry Dash level ID.");
   }
 
@@ -171,7 +171,7 @@ async function main() {
     binaryVersion: "51"
   });
 
-  console.log(`Sending one read-only request for level ${requestedId} to the official endpoint.`);
+  console.log("Sending one read-only request for level " + requestedId + " to the official endpoint.");
   console.log("No account credentials are used; inc=1 is omitted; no data is saved or uploaded.");
   console.log("Request format: HTTPS, application/x-www-form-urlencoded, empty User-Agent, binaryVersion=51.");
 
