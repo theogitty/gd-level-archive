@@ -106,12 +106,15 @@ jobs:
           result_status="$(curl --silent --show-error --output /tmp/gdla-acquisition-result-denied.json --write-out '%{http_code}' \
             -X POST -H "apikey: $SUPABASE_SECRET_KEY" -H "content-type: application/json" --data '{}' \
             "$base/levels/acquisition-result")"
-          for check in "$queue_status" "$import_status" "$result_status"; do
+          discover_status="$(curl --silent --show-error --output /tmp/gdla-acquisition-discover-denied.json --write-out '%{http_code}' \
+            -X POST -H "apikey: $SUPABASE_SECRET_KEY" -H "content-type: application/json" --data '{"levels":[{"id":"128"}]}' \
+            "$base/levels/acquisition-discover")"
+          for check in "$queue_status" "$import_status" "$result_status" "$discover_status"; do
             if [ "$check" != "401" ]; then
-              echo "Expected all unauthenticated acquisition routes to return HTTP 401; got queue=$queue_status import=$import_status result=$result_status."
-              cat /tmp/gdla-acquisition-queue-denied.json /tmp/gdla-acquisition-import-denied.json /tmp/gdla-acquisition-result-denied.json
+              echo "Expected all unauthenticated acquisition routes to return HTTP 401; got queue=$queue_status import=$import_status result=$result_status discover=$discover_status."
+              cat /tmp/gdla-acquisition-queue-denied.json /tmp/gdla-acquisition-import-denied.json /tmp/gdla-acquisition-result-denied.json /tmp/gdla-acquisition-discover-denied.json
               exit 1
             fi
           done
-          echo "All three local acquisition endpoints correctly require the owner passphrase (HTTP 401 without it)."
+          echo "All four local acquisition endpoints correctly require the owner passphrase (HTTP 401 without it)."
 # Trigger a fresh post-import Supabase health check.

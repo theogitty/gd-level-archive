@@ -251,13 +251,34 @@ async function patchImported(row, raw, source, dataset, shard = null) {
     dataSourceImportedAt: new Date().toISOString(),
     dataSourceLevelSha256: digest,
   };
+  const rpcUrl = new URL("/rest/v1/rpc/gdla_import_verified_level", SUPABASE_URL);
+  const rpcResponse = await fetch(rpcUrl, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({
+      p_level_id: String(row.level_id),
+      p_level_data: raw,
+      p_metadata: nextMetadata,
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  const rpcBody = await rpcResponse.text();
+  if (rpcResponse.ok) {
+    return rpcBody ? JSON.parse(rpcBody) === true : false;
+  }
+
+  // Allow the workflow to operate during the first migration/deployment race.
+  // Once the RPC exists, large writes use its scoped 60-second timeout.
+  if (!rpcBody.includes("PGRST202")) {
+    throw new Error("Supabase RPC import HTTP " + rpcResponse.status + ": " + rpcBody.slice(0, 300));
+  }
+
   const url = new URL("/rest/v1/levels", SUPABASE_URL);
   url.search = new URLSearchParams({
     level_id: "eq." + String(row.level_id),
     status: "eq.pending",
     level_data: "is.null",
   }).toString();
-
   const response = await fetch(url, {
     method: "PATCH",
     headers: { ...HEADERS, prefer: "return=representation" },
@@ -271,7 +292,7 @@ async function patchImported(row, raw, source, dataset, shard = null) {
   });
   const body = await response.text();
   if (!response.ok) {
-    throw new Error("Supabase import HTTP " + response.status + ": " + body.slice(0, 300));
+    throw new Error("Supabase import fallback HTTP " + response.status + ": " + body.slice(0, 300));
   }
   const updated = body ? JSON.parse(body) : [];
   return Array.isArray(updated) && updated.length === 1;

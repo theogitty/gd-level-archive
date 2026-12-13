@@ -10,7 +10,7 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 - The database is connected.
 - The original Cloudflare archive has not been changed.
 - The original migration contained 561 level records. The latest confirmed read-only audit reported **554 pending** and **7 uploaded**; the pending count and data coverage can change as new imports and uploads complete.
-- A previous audit found **357 pending rows with full playable data** and **197 still needing it**. The current live worksheet and queue audit are the source of truth for present counts.
+- The first automatic Hugging Face recovery run added **26 playable level records** to pending rows. Counts of rows still missing data can change after subsequent recovery runs; the live queue audit is the source of truth.
 - The Seven Seas (ID `77240636`) was imported successfully and its `.gdlvl` file was confirmed on Internet Archive: [open archive item](https://archive.org/details/gd-level-archive-77240636).
 - Six more items were archive-confirmed in a later uploader batch: [Trip](https://archive.org/details/gd-level-archive-55089784), [Fire Temple](https://archive.org/details/gd-level-archive-2842129), [Double Triple Trial](https://archive.org/details/gd-level-archive-28420508), [Desert Temple](https://archive.org/details/gd-level-archive-14880818), [Lava Temple](https://archive.org/details/gd-level-archive-4727649), and [Forest Temple](https://archive.org/details/gd-level-archive-11402965). The one-time validation run was later cancelled after exceeding the workflow's 20-minute limit. Six additional levels were independently confirmed as archived; the revised uploader now retains source data and verifies file bytes, but it still needs a subsequent scheduled run to prove the new end-to-end path.
 - The bottom of the website now has a live **Manually added pending levels — upload blockers** worksheet. It lists individually entered level IDs/direct level links, excludes creator-profile batches that are returned in likes order, shows the current upload blocker for each row, and can be downloaded as CSV for Excel or Google Sheets. The historical direct-ID entries are identified from the original D1 intake groups; new direct-ID submissions are tagged automatically.
@@ -42,7 +42,7 @@ The workflow is available in GitHub Actions as **Recover queued level data from 
 
 ## Official Boomlings acquisition from your own computer
 
-The repository contains a local sequential fetcher for the official Geometry Dash level-download endpoint. It is intended to run only on a connection that successfully passes the one-request access probe.
+The repository contains a local sequential acquisition worker for both the public Geometry Dash level catalogue and the official playable-level download endpoint. It is intended to run only on a connection that successfully passes the one-request access probe.
 
 First, follow the laptop steps below and run:
 
@@ -56,9 +56,21 @@ Only after the result is `playable-level-data-verified` and the updated acquisit
 node scripts/local-boomlings-fetch.mjs --watch
 ```
 
-The fetcher asks for the existing GDLA owner passphrase with hidden terminal input. Do not paste it into this chat or save it in the repository. In continuous mode it checks the missing-data queue, makes sequential requests with a five-second delay (about 12 per minute), and checks again every 15 minutes when the queue is empty. Keep the terminal open and the laptop awake while you want it to continue; press Ctrl+C to stop. For a one-time batch instead, use `node scripts/local-boomlings-fetch.mjs --max 100`.
+This single command now runs both discovery and retrieval:
 
-The worker does not request a download-count increment. It validates the returned ID, gzip data and Boomlings hash1, and imports only levels that are still pending and still have no playable data. It stops immediately on Cloudflare 1005, HTTP 403, rate limiting, unexpected responses or import errors. It does not rotate IPs or attempt to work around a network restriction. Successful imports remain pending until the existing hourly Internet Archive uploader verifies the archived file.
+1. It queries the public `getGJLevels21.php` catalogue using recent, most-liked, most-downloaded, trending, featured, awarded, Hall of Fame, Magic, hyped, and available daily/weekly/event history categories.
+2. It paginates through those categories, saving its progress in `gdla-discovery-state.json` beside the script. That state file is local and ignored by Git.
+3. It submits only new numeric IDs to GDLA as metadata-only pending records. Existing IDs are skipped, and the database's 10,000-pending-row limit is respected.
+4. It downloads playable data for eligible pending IDs from the official `downloadGJLevel22.php` endpoint, one at a time, at a minimum five-second interval.
+5. It validates the returned ID, compressed data and Boomlings hash1 before importing. The normal hourly uploader then archives the level.
+
+Catalogue discovery runs at startup and about every 30 minutes. It checks the newest recent page every cycle while also advancing through older pages; it keeps separate cursors for the other catalogue categories. Each cycle checks one page per category by default (10 results per page). To explore faster, you can use `node scripts/local-boomlings-fetch.mjs --watch --catalog-pages 3`; this increases catalogue requests, not the playable-download rate.
+
+The fetcher asks for the existing GDLA owner passphrase with hidden terminal input. Enter it only in your own terminal; do not paste it into this chat or save it in the repository. Keep the terminal open and the laptop awake while you want it to continue; press Ctrl+C to stop. A one-time acquisition batch without catalogue discovery is still available as `node scripts/local-boomlings-fetch.mjs --max 100`. To perform a one-time catalogue scan followed by a batch, use `node scripts/local-boomlings-fetch.mjs --discover --max 100`.
+
+The worker does not request a download-count increment. It stops catalogue discovery for the session if that endpoint returns HTTP 403, Cloudflare 1005, a rate limit or an unexpected response; it can still process existing queue entries if the download endpoint remains reachable. It also stops playable downloads immediately on a block, rate limit, invalid response or import error. It does not rotate IPs or attempt to work around network restrictions.
+
+This discovers levels exposed by the public catalogue categories and their pages. It is not a guarantee that every level ever uploaded is discoverable: deleted, private, unlisted or otherwise unindexed levels may not appear in those catalogues. New catalogue IDs are placed into the pending queue first; no existing playable data or archived item is overwritten.
 
 ## Public GMD backups (no Geometry Dash install needed)
 
