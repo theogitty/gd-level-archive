@@ -40,8 +40,8 @@ Deno.serve(async(req)=>{
    // omits later manual submissions.
    for(let offset=0;offset<10000;offset+=1000){
     const [legacyPage,taggedPage]=await Promise.all([
-     db.from("levels").select(fields).eq("status","pending").in("level_id",legacyManualIds).range(offset,offset+999),
-     db.from("levels").select(fields).eq("status","pending").contains("metadata_json",{submissionMethod:"manual-id"}).range(offset,offset+999)
+     db.from("levels").select(fields).eq("status","pending").in("level_id",legacyManualIds).order("submitted_at",{ascending:true}).order("level_id",{ascending:true}).range(offset,offset+999),
+     db.from("levels").select(fields).eq("status","pending").contains("metadata_json",{submissionMethod:"manual-id"}).order("submitted_at",{ascending:true}).order("level_id",{ascending:true}).range(offset,offset+999)
     ]);
     if(legacyPage.error)throw legacyPage.error;if(taggedPage.error)throw taggedPage.error;
     const legacyBatch=legacyPage.data||[],taggedBatch=taggedPage.data||[];
