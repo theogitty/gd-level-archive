@@ -9,41 +9,53 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 - The archive website is online.
 - The database is connected.
 - The original Cloudflare archive has not been changed.
-- The original migration contained 561 level records. The latest read-only audit on 12 December 2026 at 22:36 UTC reported **554 pending** and **7 uploaded**.
-- Of those 554 pending rows, **357 already contain full playable data** and **197 still need it**.
-- GDHistory's public index currently has **138 downloadable playable backups** for pending levels that still need data. The live catalogue is refreshed automatically every six hours.
-- The other **59 currently unmatched pending IDs** were all accepted by GDHistory's public priority-download queue on 12 December 2026 at 19:23 UTC. This means GDHistory accepted the requests; it does **not** yet prove that its downloader has retrieved the level strings or published downloadable backups. The next catalogue refreshes will detect any records that become available.
+- The original migration contained 561 level records. The latest confirmed read-only audit reported **554 pending** and **7 uploaded**; the pending count and data coverage can change as new imports and uploads complete.
+- A previous audit found **357 pending rows with full playable data** and **197 still needing it**. The current live worksheet and queue audit are the source of truth for present counts.
 - The Seven Seas (ID `77240636`) was imported successfully and its `.gdlvl` file was confirmed on Internet Archive: [open archive item](https://archive.org/details/gd-level-archive-77240636).
 - Six more items were archive-confirmed in a later uploader batch: [Trip](https://archive.org/details/gd-level-archive-55089784), [Fire Temple](https://archive.org/details/gd-level-archive-2842129), [Double Triple Trial](https://archive.org/details/gd-level-archive-28420508), [Desert Temple](https://archive.org/details/gd-level-archive-14880818), [Lava Temple](https://archive.org/details/gd-level-archive-4727649), and [Forest Temple](https://archive.org/details/gd-level-archive-11402965). The one-time validation run was later cancelled after exceeding the workflow's 20-minute limit. Six additional levels were independently confirmed as archived; the revised uploader now retains source data and verifies file bytes, but it still needs a subsequent scheduled run to prove the new end-to-end path.
-- Direct Boomlings downloads from the archive's GitHub runner still return HTTP 403. GDHistory's separate downloader is being asked to retrieve the outstanding IDs through its own public queue.
 - The bottom of the website now has a live **Manually added pending levels — upload blockers** worksheet. It lists individually entered level IDs/direct level links, excludes creator-profile batches that are returned in likes order, shows the current upload blocker for each row, and can be downloaded as CSV for Excel or Google Sheets. The historical direct-ID entries are identified from the original D1 intake groups; new direct-ID submissions are tagged automatically.
+- GDHistory is no longer an active GDLA recovery source. Its scheduled polling and request workflows and its website recovery catalogue have been removed. Existing queue rows and already archived items have not been modified by this change.
 
 Website: https://theogitty.github.io/gd-level-archive/
 
-## Bulk GDHistory backup catalogue
+## Recover missing playable data from public Hugging Face snapshots
 
-A check of the original 561 IDs found **502 public GDHistory records with playable data** and verified a downloadable record for each. The current live Supabase queue has 197 pending levels without playable data: **138 already have public GDHistory download links**, while **59 did not have a public playable record** when checked.
+GDLA has a targeted recovery workflow for the public dataset [yusp48/geometry-dash-levels](https://huggingface.co/datasets/yusp48/geometry-dash-levels). The source contains 2024 popular-level and February 2026 rated/featured snapshots. The full subsets total roughly 62.8 GB, so GDLA does **not** mirror or download the whole collection.
 
-Those 59 IDs were all submitted to GDHistory's own public **Save level now** priority queue. GDHistory accepted all 59 requests (59 queued, 0 already queued, 0 invalid, 0 errors). Queue acceptance is not the same as a completed download: GDHistory says its downloader can take a few hours to process requests. The per-ID receipt is in [the GDHistory request report](migration/gdhistory-refresh-requests.json).
+Instead, the workflow:
 
-The archive now automatically checks GDHistory every six hours. It refreshes the downloadable list and submits up to 25 newly unmatched IDs per run to GDHistory's priority queue, with a delay between requests. Already accepted IDs are not repeatedly submitted. When GDHistory makes a requested level public and its stored level string becomes available, the next refresh adds its `.gdlvl` link to the website automatically. This does not download the file into your archive or import it; those steps still need to be done in the browser as described below.
+1. Reads only existing GDLA queue rows that are still pending and have no playable level data.
+2. Scans the much smaller metadata-only JSONL snapshots to locate those IDs.
+3. Maps matching IDs to their corresponding full-data shards.
+4. Streams only the shards containing matching queue IDs.
+5. Decodes and validates each playable level string, then updates only a row that is still pending and still has NULL playable data.
+6. Records the dataset snapshot, shard, import timestamp and SHA-256 digest in the row metadata.
 
-The website shows the currently downloadable backups by default. The full historical 502-record catalogue remains available separately. The Seven Seas (ID `77240636`) is already archived and is excluded from the outstanding list.
+This workflow does not create new queue entries, overwrite existing playable data, mark anything archived, or upload to Internet Archive. The normal hourly uploader handles successful imports.
 
-1. Open the [archive website](https://theogitty.github.io/gd-level-archive/).
-2. Scroll to **Find public GDHistory backups for queued levels**.
-3. Search by level name, level ID, or creator, or filter by creator.
-4. Choose **Save .gdlvl** beside a level.
-5. If your browser displays raw text instead of downloading, right-click or long-press the link and choose **Save link as…**. Save the actual link target and keep the `.gdlvl` extension; do not save the displayed page as HTML.
-6. Repeat for a batch of levels, then scroll to **Import GDHistory .gdlvl backups**.
-7. Before importing, enter the existing owner passphrase in the **Manual upload check** section near the top of the page. Playable-data imports now require this authentication to protect the canonical archive database.
-8. Select the downloaded files together and tap **Import .gdlvl files**. The passphrase field is cleared after the import finishes.
+The dataset page does not provide a clear redistribution licence. GDLA therefore uses this as a targeted source for levels already submitted to the archive, rather than republishing the entire dataset.
 
-An import confirmation means the playable data has entered the queue, not that it has been uploaded to Internet Archive. The hourly uploader is configured to run at 17 minutes past each hour (UTC). Its artificial 15-level cap has been removed: it can select up to 10,000 eligible rows (the archive queue ceiling) in one run. The actual number uploaded is bounded by the internal runtime safety deadline, per-level verification, and Internet Archive's live rationing/limit check; it stops safely and leaves unprocessed rows for later hourly runs. Failed rows become eligible for automatic retry after six hours. Manual runs also respect the per-hour lock. Do not download or import The Seven Seas again; it is already archived.
+The workflow is available in GitHub Actions as **Recover queued level data from public Hugging Face snapshots**. It runs weekly and can also be started manually. A run may take time because a matching level can be located inside a large shard. Unmatched levels remain pending for another source.
 
-The generated download index is also available as [JSON](migration/gdhistory-downloads.json). It contains exact GDHistory record IDs and direct public download links.
+## Official Boomlings acquisition from your own computer
 
-If a GDHistory link itself returns HTTP 403 or otherwise refuses access, stop and skip that level. Do not try to work around the block.
+The repository contains a local sequential fetcher for the official Geometry Dash level-download endpoint. It is intended to run only on a connection that successfully passes the one-request access probe.
+
+First, follow the laptop steps below and run:
+
+```sh
+node scripts/probe-boomlings-access.mjs 128
+```
+
+Only after the result is `playable-level-data-verified` and the updated acquisition API is deployed, run:
+
+```sh
+node scripts/local-boomlings-fetch.mjs --max 100
+```
+
+The fetcher asks for the existing GDLA owner passphrase with hidden terminal input. Do not paste it into this chat or save it in the repository. It makes sequential requests with a five-second delay (about 12 per minute), does not request a download-count increment, validates the returned ID, gzip data and Boomlings hash1, and imports only levels that are still pending and still have no playable data.
+
+The worker stops immediately on Cloudflare 1005, HTTP 403, rate limiting, unexpected responses or import errors. It does not rotate IPs or attempt to work around a network restriction. Successful imports remain pending until the existing hourly Internet Archive uploader verifies the archived file.
 
 ## Public GMD backups (no Geometry Dash install needed)
 

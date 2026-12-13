@@ -25,6 +25,12 @@ jobs:
           node-version: 22
       - name: Check uploader JavaScript syntax
         run: node --check scripts/hourly-uploader.mjs
+      - name: Check automatic acquisition workers without network requests
+        run: |
+          node --check scripts/local-boomlings-fetch.mjs
+          node scripts/local-boomlings-fetch.mjs --self-test
+          node --check scripts/import-hf-pending-dynamic.mjs
+          node scripts/import-hf-pending-dynamic.mjs --self-test
       - name: Check official Boomlings probe without making a network request
         run: |
           node --check scripts/probe-boomlings-access.mjs
