@@ -34,13 +34,22 @@ Deno.serve(async(req)=>{
    // batches returned in likes order and are deliberately excluded.
    const legacyManualIds=["152321587","152364920","152768648","153163023","153463543","153529137","153578988","153582693","153651685","153681350","153686756"];
    const fields="level_id,title,likes,submitted_at,last_checked_at,last_error,metadata_json";
-   const [legacy,tagged]=await Promise.all([
-    db.from("levels").select(fields).eq("status","pending").in("level_id",legacyManualIds),
-    db.from("levels").select(fields).eq("status","pending").contains("metadata_json",{submissionMethod:"manual-id"})
-   ]);
-   if(legacy.error)throw legacy.error;if(tagged.error)throw tagged.error;
+   const legacyRows=[],taggedRows=[];
+   // Supabase REST may cap a response at 1,000 rows. Page to the full
+   // 10,000-record archive queue ceiling so the worksheet never silently
+   // omits later manual submissions.
+   for(let offset=0;offset<10000;offset+=1000){
+    const [legacyPage,taggedPage]=await Promise.all([
+     db.from("levels").select(fields).eq("status","pending").in("level_id",legacyManualIds).range(offset,offset+999),
+     db.from("levels").select(fields).eq("status","pending").contains("metadata_json",{submissionMethod:"manual-id"}).range(offset,offset+999)
+    ]);
+    if(legacyPage.error)throw legacyPage.error;if(taggedPage.error)throw taggedPage.error;
+    const legacyBatch=legacyPage.data||[],taggedBatch=taggedPage.data||[];
+    legacyRows.push(...legacyBatch);taggedRows.push(...taggedBatch);
+    if(legacyBatch.length<1000&&taggedBatch.length<1000)break;
+   }
    const byId=new Map();
-   for(const row of [...(legacy.data||[]),...(tagged.data||[])])byId.set(String(row.level_id),row);
+   for(const row of [...legacyRows,...taggedRows])byId.set(String(row.level_id),row);
    const rows=[...byId.values()];
    const ids=rows.map(row=>String(row.level_id));
    const readyIds=new Set();
