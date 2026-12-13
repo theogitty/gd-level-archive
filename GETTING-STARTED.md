@@ -38,7 +38,7 @@ The website shows the currently downloadable backups by default. The full histor
 7. Before importing, enter the existing owner passphrase in the **Manual upload check** section near the top of the page. Playable-data imports now require this authentication to protect the canonical archive database.
 8. Select the downloaded files together and tap **Import .gdlvl files**. The passphrase field is cleared after the import finishes.
 
-An import confirmation means the playable data has entered the queue, not that it has been uploaded to Internet Archive. The hourly uploader is configured to run at 17 minutes past each hour (UTC) and processes up to 15 levels per run, subject to Internet Archive limits. Manual runs also respect the per-hour lock. Do not download or import The Seven Seas again; it is already archived.
+An import confirmation means the playable data has entered the queue, not that it has been uploaded to Internet Archive. The hourly uploader is configured to run at 17 minutes past each hour (UTC). Its artificial 15-level cap has been removed: it can select up to 10,000 eligible rows (the archive queue ceiling) in one run. The actual number uploaded is bounded by the internal runtime safety deadline, per-level verification, and Internet Archive's live rationing/limit check; it stops safely and leaves unprocessed rows for later hourly runs. Failed rows become eligible for automatic retry after six hours. Manual runs also respect the per-hour lock. Do not download or import The Seven Seas again; it is already archived.
 
 The generated download index is also available as [JSON](migration/gdhistory-downloads.json). It contains exact GDHistory record IDs and direct public download links.
 
@@ -79,7 +79,7 @@ A new probe checks whether a computer's internet connection can retrieve playabl
 
 This is a one-request test. It does not need Geometry Dash, a player account, a password, an API key, or any archive credentials. It does not save the level, change Supabase, upload to Internet Archive, or request a download-count increment.
 
-1. Wait until the **Modern Boomlings access probe** pull request is merged into `main`.
+1. The modern Boomlings access probe is already merged into `main`; downloading the current repository ZIP includes it.
 2. On the computer you want to test, install the current Node.js LTS release from [nodejs.org](https://nodejs.org/en/download/). Use Node.js 22 or newer.
 3. Download the repository as a ZIP from [the GD Level Archive repository](https://github.com/theogitty/gd-level-archive/archive/refs/heads/main.zip).
 4. Extract the ZIP. Open the extracted `gd-level-archive-main` folder.

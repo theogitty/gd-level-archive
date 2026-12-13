@@ -96,6 +96,14 @@ async function verifyArchiveFile(identifier,filename,expectedContent){
  }
  throw Error("Could not verify the archived file contents for "+identifier+"/"+filename+": "+String(lastError?.message||lastError||"unknown verification error"));
 }
+// The intake API caps the pending queue at 10,000 rows. Do not impose a smaller
+// per-run batch cap: the internal deadline and Archive.org rationing check below
+// determine how many uploads can safely complete in this execution.
+const MAX_LEVELS_PER_RUN=10_000;
+// Failed rows may be retried after a short fixed cooldown. Queue size should not
+// increase this delay; otherwise large archives would leave failures untouched
+// for weeks even when the hourly uploader has ample capacity.
+const RETRY_COOLDOWN_HOURS=6;
 const now=Date.now(),runDeadline=now+17*60*1000,minRowBudgetMs=8*60*1000,forcedSlot=Number(process.env.FORCE_UPLOAD_SLOT||0),isForced=Number.isSafeInteger(forcedSlot)&&forcedSlot>0,slot=isForced?forcedSlot:Math.floor(now/3600000);
 if(isForced){
  const claimed=await rest("hourly_runs?hour_slot=eq."+slot+"&outcome=eq.manual%3Arequested",{method:"PATCH",headers:{"prefer":"return=representation"},body:JSON.stringify({outcome:"manual:running"})});
@@ -111,10 +119,10 @@ try{
   const page=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at&status=eq.pending&level_data=not.is.null&order=likes.desc.nullslast,submitted_at.asc&limit=1000",{headers:{"range-unit":"items","range":offset+"-"+(offset+999)}});
   pending.push(...page);if(page.length<1000)break;
  }
- const count=pending.length, importedCount=pending.length, cooldown=Math.max(6,Math.ceil(importedCount/15)+2),cutoff=Date.now()-cooldown*3600000;
+ const cutoff=Date.now()-RETRY_COOLDOWN_HOURS*3600000;
  // Do not repeatedly hit Boomlings while its API is returning HTTP 403. Only
  // process rows that already contain full level data from an approved import.
- const selected=pending.filter(x=>isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)||Number(b.likes||0)-Number(a.likes||0)||Number(a.submitted_at||0)-Number(b.submitted_at||0)||String(a.level_id).localeCompare(String(b.level_id))).slice(0,15);
+ const selected=pending.filter(x=>isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)||Number(b.likes||0)-Number(a.likes||0)||Number(a.submitted_at||0)-Number(b.submitted_at||0)||String(a.level_id).localeCompare(String(b.level_id))).slice(0,MAX_LEVELS_PER_RUN);
  if(!selected.length){await finish("empty");console.log("No eligible pending level with imported full data is waiting.");process.exit(0)}
  const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
  const lr=await fetch(limitUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)});const limitText=await lr.text();let ld;try{ld=JSON.parse(limitText)}catch{throw Error("Internet Archive check_limit returned invalid JSON; refusing to upload.")}if(!lr.ok||!ld||typeof ld!=="object"||!Object.hasOwn(ld,"over_limit")||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit, rationing, or the limit response is not verifiable; no upload attempted.");process.exit(0)}
