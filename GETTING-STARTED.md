@@ -73,6 +73,38 @@ The importer now handles the compressed level-string format used by these backup
 
 Source collection: [moferryt/gd_prompt_to_level](https://huggingface.co/datasets/moferryt/gd_prompt_to_level). These are backup candidates, not yet confirmed archive uploads.
 
+## Test the official Boomlings connection (read-only)
+
+A new probe checks whether a computer's internet connection can retrieve playable data from the official Geometry Dash download endpoint. It uses the current documented request format and validates the returned level ID, compressed level string, and first integrity hash.
+
+This is a one-request test. It does not need Geometry Dash, a player account, a password, an API key, or any archive credentials. It does not save the level, change Supabase, upload to Internet Archive, or request a download-count increment.
+
+1. Wait until the **Modern Boomlings access probe** pull request is merged into `main`.
+2. On the computer you want to test, install the current Node.js LTS release from [nodejs.org](https://nodejs.org/en/download/). Use Node.js 22 or newer.
+3. Download the repository as a ZIP from [the GD Level Archive repository](https://github.com/theogitty/gd-level-archive/archive/refs/heads/main.zip).
+4. Extract the ZIP. Open the extracted `gd-level-archive-main` folder.
+5. Open PowerShell or Windows Terminal in that folder on Windows. On macOS, open Terminal and change directory into the extracted folder.
+6. Confirm Node.js is available by running `node --version`. It should report version 22 or newer.
+7. Run this command:
+
+   ```sh
+   node scripts/probe-boomlings-access.mjs 128
+   ```
+
+8. Wait for the single result line beginning with `RESULT`. Copy that line and send it back. It contains diagnostic metadata, not the playable level contents.
+
+### How to interpret the result
+
+- `playable-level-data-verified`: this computer's connection successfully retrieved a real playable level response, and the level ID and first server integrity hash matched. This is the result needed to proceed with a local acquisition worker.
+- `cloudflare-asn-block-1005`: the network used by this computer is blocked by Cloudflare at the network/ASN level. Changing the request version or headers is not the next step.
+- `game-server-returned-minus-one`: the endpoint was reached, but it did not return this particular level. Use another known-public level ID once before deciding whether the network is blocked.
+- `http-403-not-classified`: access was refused, but the response did not identify itself as Cloudflare error 1005. Send the result line so the response can be diagnosed.
+- `network-or-runtime-error`: the request could not be completed because of a local DNS, TLS, internet, or Node.js runtime issue.
+
+The default test ID, `128`, is the example level used in the public endpoint documentation. To test a different known-public level, replace `128` with that level's numeric ID. Do not repeatedly retry a blocked connection.
+
+A matching GitHub Actions workflow is also available for a manual hosted-runner comparison. It is not scheduled and does not run on every push; its purpose is only to show whether GitHub's hosted network remains blocked.
+
 ## When you have access to the laptop
 
 Do not install a mod until we have checked the Geometry Dash version and whether Geode is installed.
