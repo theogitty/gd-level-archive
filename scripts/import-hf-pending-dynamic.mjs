@@ -345,7 +345,7 @@ function selfTest() {
     const actual = shardForPosition(position, starts);
     if (actual !== expected) throw new Error("Shard lookup failed for " + position + ": " + actual);
   }
-  const fixture = "1,1,2,2;3,3,4,4;";
+  const fixture = "1,1,2,2;3,3,4,4;5,5,6,6;7,7,8,8;";
   const encoded = gzipSync(Buffer.from(fixture, "utf8")).toString("base64url");
   const decoded = decodeDatasetLevel(encoded);
   if (decoded.raw !== fixture) throw new Error("Level decode fixture did not round-trip.");
