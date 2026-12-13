@@ -212,7 +212,7 @@ async function downloadLevel(id) {
 
 function selfTest() {
   const id = "128";
-  const raw = "1,1,2,2;3,3,4,4;";
+  const raw = "1,1,2,2;3,3,4,4;5,5,6,6;7,7,8,8;";
   const encoded = gzipSync(Buffer.from(raw, "utf8")).toString("base64url");
   const hash1 = hash1ForEncodedLevel(encoded);
   const synthetic = "1:" + id + ":2:Test:3::4:" + encoded + ":5:1:6:12345#"+hash1+"#"+"a".repeat(40)+"####";
