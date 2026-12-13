@@ -19,6 +19,10 @@ jobs:
           node-version: 22
       - name: Check uploader JavaScript syntax
         run: node --check scripts/hourly-uploader.mjs
+      - name: Check official Boomlings probe without making a network request
+        run: |
+          node --check scripts/probe-boomlings-access.mjs
+          node scripts/probe-boomlings-access.mjs --self-test
       - name: Check and test archived payload restoration
         run: |
           node --check scripts/restore-archived-level-data.mjs
