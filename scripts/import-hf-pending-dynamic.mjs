@@ -17,7 +17,7 @@ const HEADERS = {
 };
 const PAGE_SIZE = 1000;
 const MAX_QUEUE_ROWS = 10000;
-const MAX_RAW_LEVEL_BYTES = 16 * 1024 * 1024;
+const MAX_RAW_LEVEL_BYTES = 32 * 1024 * 1024;
 const UPDATE_DELAY_MS = 250;
 
 const DATASETS = [
@@ -59,7 +59,7 @@ function shardForPosition(position, starts) {
 }
 
 function decodeDatasetLevel(encoded) {
-  if (typeof encoded !== "string" || encoded.length < 20 || encoded.length > 24_000_000) {
+  if (typeof encoded !== "string" || encoded.length < 20 || encoded.length > 48_000_000) {
     throw new Error("Dataset level string is missing or outside the compressed-size safety limit.");
   }
   const bytes = gunzipSync(Buffer.from(encoded, "base64url"), {
