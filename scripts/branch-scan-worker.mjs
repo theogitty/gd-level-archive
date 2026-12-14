@@ -145,13 +145,51 @@ async function resolveProfile(item) {
   };
 }
 
+async function fetchProfileLevelPage(profile, page, searchMode = "player") {
+  const accountID = String(profile.accountID || "");
+  const hasAccountID = /^[1-9][0-9]{0,11}$/.test(accountID);
+  const creatorPath = hasAccountID
+    ? "/search/*?creators=" + encodeURIComponent(accountID) + "&count=500&page=" + page
+    : "";
+
+  if (searchMode === "creators" && creatorPath) {
+    const data = await gdb(creatorPath);
+    return { rows: asArray(data), searchMode: "creators" };
+  }
+
+  let playerError = null;
+  try {
+    const data = await gdb("/search/" + encodeURIComponent(profile.playerID) +
+      "?user=1&count=500&page=" + page);
+    const rows = asArray(data);
+    if (rows.length || !creatorPath) return { rows, searchMode: "player" };
+  } catch (error) {
+    playerError = error;
+  }
+
+  if (creatorPath) {
+    try {
+      const data = await gdb(creatorPath);
+      return { rows: asArray(data), searchMode: "creators" };
+    } catch (error) {
+      throw new Error("Player-ID search failed (" +
+        String(playerError?.message || "returned no levels") +
+        "); creator-account search failed (" + String(error?.message || error) + ").");
+    }
+  }
+
+  if (playerError) throw playerError;
+  return { rows: [], searchMode: "player" };
+}
+
 async function fetchProfileLevels(item) {
   const profile = await resolveProfile(item);
   const levels = new Map();
+  let searchMode = "player";
   for (let page = 0; page < Math.ceil(MAX_LEVELS_PER_PROFILE / 10); page++) {
-    const data = await gdb("/search/" + encodeURIComponent(profile.playerID) +
-      "?user=1&count=500&page=" + page);
-    const rows = asArray(data).map((entry) => normalizeLevel(entry, profile)).filter(Boolean);
+    const pageResult = await fetchProfileLevelPage(profile, page, searchMode);
+    searchMode = pageResult.searchMode;
+    const rows = pageResult.rows.map((entry) => normalizeLevel(entry, profile)).filter(Boolean);
     if (!rows.length) break;
     for (const level of rows) {
       if (!levels.has(level.id)) levels.set(level.id, level);
@@ -186,32 +224,71 @@ function parseCommenters(text) {
 }
 
 async function fetchCommentPage(levelID, page) {
-  const body = new URLSearchParams({
-    levelID,
-    page: String(page),
-    count: String(COMMENT_PAGE_SIZE),
-    total: "0",
-    mode: "0",
-    secret: "Wmfd2893gb7",
-    gameVersion: "22",
-    binaryVersion: "51",
-  });
-  const response = await fetch("https://www.boomlings.com/database/getGJComments21.php", {
-    method: "POST",
-    headers: { "user-agent": "", "content-type": "application/x-www-form-urlencoded" },
-    body,
-    signal: AbortSignal.timeout(20000),
-  });
-  const text = await response.text();
-  if (!response.ok || !text || text.trim() === "-1") {
-    throw new Error("Public comments unavailable for level " + levelID + " (HTTP " + response.status + ").");
+  let primaryError;
+  try {
+    const body = new URLSearchParams({
+      levelID,
+      page: String(page),
+      count: String(COMMENT_PAGE_SIZE),
+      total: "0",
+      mode: "0",
+      secret: "Wmfd2893gb7",
+      gameVersion: "22",
+      binaryVersion: "51",
+    });
+    const response = await fetch("https://www.boomlings.com/database/getGJComments21.php", {
+      method: "POST",
+      headers: { "user-agent": "", "content-type": "application/x-www-form-urlencoded" },
+      body,
+      signal: AbortSignal.timeout(20000),
+    });
+    const text = await response.text();
+    if (!response.ok || !text || text.trim() === "-1") {
+      throw new Error("Boomlings comments endpoint returned HTTP " + response.status +
+        (text.trim() ? " (" + text.trim().slice(0, 80) + ")" : " with an empty response") + ".");
+    }
+    const parsed = parseCommenters(text);
+    return {
+      commenters: parsed.commenters,
+      hasMore: parsed.records.length >= COMMENT_PAGE_SIZE,
+      returned: parsed.records.length,
+      source: "Boomlings",
+    };
+  } catch (error) {
+    primaryError = error;
   }
-  const parsed = parseCommenters(text);
-  return {
-    commenters: parsed.commenters,
-    hasMore: parsed.records.length >= COMMENT_PAGE_SIZE,
-    returned: parsed.records.length,
-  };
+
+  try {
+    const data = await gdb("/comments/" + encodeURIComponent(levelID) +
+      "?page=" + page + "&count=" + COMMENT_PAGE_SIZE);
+    const raw = Array.isArray(data) ? data
+      : Array.isArray(data?.comments) ? data.comments
+      : Array.isArray(data?.data) ? data.data
+      : Array.isArray(data?.results) ? data.results
+      : [];
+    const byIdentity = new Map();
+    for (const comment of raw) {
+      if (!comment || typeof comment !== "object") continue;
+      const commenter = {
+        username: String(comment.username || comment.name || comment.user?.username || "").trim().slice(0, 100),
+        playerID: String(comment.playerID || comment.playerId || comment.userID || comment.user?.playerID || ""),
+        accountID: String(comment.accountID || comment.accountId || comment.user?.accountID || "").split("#", 1)[0],
+      };
+      if (!commenter.username && !/^[0-9]{1,12}$/.test(commenter.accountID)) continue;
+      const key = commenter.accountID || commenter.playerID || commenter.username.toLowerCase();
+      if (!byIdentity.has(key)) byIdentity.set(key, commenter);
+    }
+    const commenters = [...byIdentity.values()];
+    return {
+      commenters,
+      hasMore: raw.length >= COMMENT_PAGE_SIZE,
+      returned: raw.length,
+      source: "GDBrowser",
+    };
+  } catch (fallbackError) {
+    throw new Error("Boomlings comment lookup failed (" + String(primaryError?.message || primaryError) +
+      "); GDBrowser fallback failed (" + String(fallbackError?.message || fallbackError) + ").");
+  }
 }
 
 function emptyState(profiles) {
@@ -504,10 +581,10 @@ async function processJob(job) {
         if (allLevels.length === 0) {
           await saveJob(job, state, progressFor(state, "failed", "No public levels could be discovered."), "failed",
             state.warnings.slice(0, 5).join(" | ") || "No public levels could be discovered.");
-        } else {
-          await saveJob(job, state, progressFor(state, "completed", "Branch scan completed."), "completed");
+          return { status: "failed", state };
         }
-        return;
+        await saveJob(job, state, progressFor(state, "completed", "Branch scan completed."), "completed");
+        return { status: "completed", state };
       }
       const batch = allLevels.slice(state.reconcileOffset, state.reconcileOffset + 12);
       try {
@@ -530,6 +607,7 @@ async function processJob(job) {
 
   await saveJob(job, state, progressFor(state, "queued", "Checkpoint saved. The next hosted worker will resume this scan."), "queued");
   console.log("Checkpointed branch job " + job.id + " after " + operations + " operations.");
+  return { status: "queued", state };
 }
 
 async function runWorker(workerNumber) {
@@ -540,7 +618,13 @@ async function runWorker(workerNumber) {
   }
   console.log("Worker " + workerNumber + " claimed durable branch scan job " + job.id + ".");
   try {
-    await processJob(job);
+    const result = await processJob(job);
+    const state = result?.state || {};
+    console.log("Branch-scan job " + job.id + " saved as " + String(result?.status || "unknown") +
+      "; profiles=" + Number(state.profilesScanned || 0) +
+      "; levels=" + Number(state.levelsDiscovered || 0) +
+      "; comments=" + Number(state.commentsScanned || 0) +
+      "; warnings=" + (Array.isArray(state.warnings) ? state.warnings.length : 0) + ".");
   } catch (error) {
     const state = job.state_json && typeof job.state_json === "object"
       ? job.state_json
