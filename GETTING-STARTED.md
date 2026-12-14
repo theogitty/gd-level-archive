@@ -27,7 +27,7 @@ Both **Queue levels** and **Start branch scan** now create durable server-side j
 1. Paste numeric level IDs, GDBrowser level links, or creator profile links into the main box.
 2. Click **Queue levels**.
 3. Wait until the page displays **Server accepted the submission** and a job ID. That is the confirmation that Supabase has saved the job.
-4. You can close the tab, refresh the page, or turn off your device. A GitHub-hosted worker fetches the metadata, checks the database and Internet Archive for duplicates, and adds eligible metadata rows.
+4. You can close the tab, refresh the page, or turn off your device. GitHub-hosted workers fetch the metadata, check the database and Internet Archive for duplicates, and add eligible metadata rows. Up to 10 ID/profile workers can run in parallel.
 
 The submission worker checks its queue every five minutes and checkpoints after each level or profile page. If a runner stops or reaches its time limit, a later run resumes from the saved state. A submission can contain up to 100 IDs/profile links, including up to 20 creator profiles; each profile is bounded to 10,000 levels.
 
@@ -36,7 +36,7 @@ The submission worker checks its queue every five minutes and checkpoints after 
 1. Paste one or more GDBrowser creator profile links into the main box.
 2. Click **Start branch scan**. You do not need to click **Queue levels** first.
 3. Wait until the page displays **Branch scan saved** and a job ID. You can close the page as soon as that confirmation appears.
-4. A separate hosted worker checks the branch-scan queue every five minutes. It follows public profile levels and comments, checks duplicates against Supabase and Internet Archive, and adds eligible level metadata.
+4. Up to 10 separate hosted branch-scan workers can process different queued scans in parallel. They follow public profile levels and comments, check duplicates against Supabase and Internet Archive, and add eligible level metadata.
 
 Branch scans are limited to 20 creator profiles, three commenter hops, 20 levels per profile, and five pages of 20 comments per level.
 
@@ -46,7 +46,7 @@ Choose **View last server process** beneath the main input area to retrieve the 
 
 ### Run the server workers immediately
 
-Use **Run server now** beside **View last server process** to request an immediate run of whichever worker has queued or expired jobs. This sends a server-to-server request to GitHub Actions; the website itself does not perform the scan.
+Use **Run server now** beside **View last server process** to request immediate worker runs for queued or expired jobs. It can start up to 10 ID/profile workers and 10 branch-scan workers at once (20 total). Each worker atomically claims a distinct job, so jobs can run in parallel without duplicate processing. If the workers are already active, the button reports that state rather than treating an active process as an empty queue. This sends a server-to-server request to GitHub Actions; the website itself does not perform the scan.
 
 This optional button needs a one-time setup:
 
@@ -54,7 +54,7 @@ This optional button needs a one-time setup:
 2. In the Supabase project dashboard, open **Edge Functions → Secrets** and add `GITHUB_ACTIONS_TOKEN` with that token as its value.
 3. The archive API deployment will then use the secret automatically. Do not put the token in `index.html`, browser storage, or a public repository file.
 
-The normal five-minute scheduled workers continue to run even when this optional secret is not configured. Manual-run requests are rate-limited, and workers are dispatched only when their queue has work available.
+The normal five-minute scheduled workers continue to run even when this optional secret is not configured. The shared queue accepts up to 100 queued/running jobs globally, with up to 25 new jobs per network in each ten-minute window. A manual run starts no more than 20 workers concurrently, subject to GitHub's runner availability. Workers checkpoint long jobs and resume them in later chunks.
 
 ### When it is safe to leave
 
