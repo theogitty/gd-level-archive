@@ -18,19 +18,31 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 
 Website: https://theogitty.github.io/gd-level-archive/
 
-## Branch scans continue after you close the website
+## ID/profile submissions and branch scans continue after you close the website
 
-Branch scanning now runs as a durable server-side job rather than inside the browser tab.
+Both **Queue levels** and **Start branch scan** now create durable server-side jobs. The browser only sends the input, receives the saved job ID, and displays progress. It does not fetch profile pages or run either process itself.
+
+### Queue individual IDs or creator profiles
+
+1. Paste numeric level IDs, GDBrowser level links, or creator profile links into the main box.
+2. Click **Queue levels**.
+3. Wait until the page displays **Server accepted the submission** and a job ID. That is the confirmation that Supabase has saved the job.
+4. You can close the tab, refresh the page, or turn off your device. A GitHub-hosted worker fetches the metadata, checks the database and Internet Archive for duplicates, and adds eligible metadata rows.
+
+The submission worker checks its queue every five minutes and checkpoints after each level or profile page. If a runner stops or reaches its time limit, a later run resumes from the saved state. A submission can contain up to 100 IDs/profile links, including up to 20 creator profiles; each profile is bounded to 10,000 levels.
+
+### Start a branch scan
 
 1. Paste one or more GDBrowser creator profile links into the main box.
-2. Click **Start branch scan**. You do not need to click **Add levels** first.
-3. The website saves a job record in Supabase and displays its job status and progress.
-4. A GitHub-hosted worker checks for queued jobs every five minutes. It follows public profile levels and comments, checks duplicates against Supabase and Internet Archive, and adds eligible level metadata.
-5. The worker checkpoints its crawl state as it runs. If a hosted runner reaches its time limit, the next worker resumes from the saved state.
+2. Click **Start branch scan**. You do not need to click **Queue levels** first.
+3. Wait until the page displays **Branch scan saved** and a job ID. You can close the page as soon as that confirmation appears.
+4. A separate hosted worker checks the branch-scan queue every five minutes. It follows public profile levels and comments, checks duplicates against Supabase and Internet Archive, and adds eligible level metadata.
 
-You can close the browser tab, refresh the page, or turn off your device. Those actions stop only the browser's status display; they do not cancel the server-side job. Reopening the website in the same browser restores the most recent job status. The job itself remains stored in Supabase.
+Branch scans are limited to 20 creator profiles, three commenter hops, 20 levels per profile, and five pages of 20 comments per level.
 
-A job is limited to 20 creator profiles, three commenter hops, 20 levels per profile, and five pages of 20 comments per level. The scheduled worker uses short execution chunks so jobs can resume without keeping a single runner alive indefinitely. The worker only queues level metadata; playable-data recovery and the hourly uploader still determine when an actual .gdlvl file can be created and uploaded.
+### When it is safe to leave
+
+For either process, do not close the page while it still says it is sending or saving the request. Once the **server accepted/saved** message and job ID appear, the complete job is stored in Supabase and no longer depends on the browser being open or your device being powered on. Reopening the website in the same browser restores the latest status for each process.
 
 ## Branch scans and Internet Archive search
 
@@ -39,9 +51,9 @@ The GitHub Pages site now has **Search archived levels** near the top. Search by
 To start a branch scan:
 
 1. Paste a creator's GDBrowser profile link into the main level/profile box.
-2. Choose **Add levels** first. This fetches the creator's public uploaded-level metadata and enables **Branch scan**.
-3. Choose **Branch scan** to inspect public comments on the creator's levels and recursively inspect the levels belonging to commenters.
-4. The scan checks comments even on levels already known to GDLA. Before submitting new rows, it checks both Supabase and the deterministic Internet Archive item (gd-level-archive-{levelID}) for an existing .gdlvl file.
+2. Choose **Start branch scan** directly; **Queue levels** is a separate, optional submission job.
+3. The hosted worker inspects public comments on the creator's levels and recursively inspects the levels belonging to commenters.
+4. The worker checks comments even on levels already known to GDLA. Before submitting new rows, it checks both Supabase and the deterministic Internet Archive item (gd-level-archive-{levelID}) for an existing .gdlvl file.
 
 To keep this public crawler bounded, one run checks at most 20 creator profiles, three commenter hops, 20 levels per profile, and up to five pages of 20 public comments per level. It is rate-limited and pauses between comment-page requests. The limits are intentional: an unrestricted social-graph crawl could grow indefinitely and overload the game service.
 
