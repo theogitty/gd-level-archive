@@ -75,12 +75,58 @@ Deno.serve(async(req)=>{
   }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database health check failed."},503)}
  }
 
+
  if(req.method==="GET"&&path.endsWith("/archive/search")){
   try{
    const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,120);
    if(rawQuery.length<2)return reply({error:"Enter at least two characters to search the Internet Archive profile."},400);
    const page=Math.min(400,Math.max(1,Number(url.searchParams.get("page")||1)||1));
-   const escaped=rawQuery.replace(/\\/g,"\\\\").replace(/"/g,'\\"').replace(/[+!(){}\\[\\]^~*?:\\/|&]/g,"\\ if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){");
+   const slash=String.fromCharCode(92);
+   const escaped=rawQuery.split(slash).join(slash+slash).split('"').join(slash+'"');
+   const phrase='"'+escaped+'"';
+   const query=/^[0-9]{1,12}$/.test(rawQuery)
+    ?'uploader:gd_level_archive_ AND identifier:"gd-level-archive-'+rawQuery+'"'
+    :'uploader:gd_level_archive_ AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
+   const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
+   for(const field of ["identifier","title","description","creator","date","downloads"])params.append("fl[]",field);
+   const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
+   if(!response.ok)throw Error("Internet Archive search returned HTTP "+response.status+".");
+   const result=await response.json();
+   const docs=Array.isArray(result?.response?.docs)?result.response.docs:[];
+   return reply({ok:true,total:Number(result?.response?.numFound||0),page,items:docs.map((item:any)=>({
+    identifier:String(item.identifier||""),
+    title:String(item.title||item.identifier||"Untitled level"),
+    description:String(item.description||""),
+    creator:String(item.creator||""),
+    date:String(item.date||""),
+    downloads:Number(item.downloads||0),
+    url:"https://archive.org/details/"+encodeURIComponent(String(item.identifier||""))
+   }))});
+  }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String(e?.message||e).slice(0,200)},502)}
+ }
+
+ if(req.method==="GET"&&path.endsWith("/branch/comments")){
+  const id=String(url.searchParams.get("id")||"");
+  if(!/^[0-9]{1,12}$/.test(id))return reply({error:"A numeric Geometry Dash level ID is required."},400);
+  try{
+   const body=new URLSearchParams({levelID:id,page:"0",count:"100",total:"0",mode:"0",secret:"Wmfd2893gb7",gameVersion:"22",binaryVersion:"51"});
+   const response=await fetch("https://www.boomlings.com/database/getGJComments21.php",{method:"POST",headers:{"user-agent":"","content-type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000)});
+   const text=await response.text();
+   if(!response.ok||!text||text.trim()==="-1")throw Error("Public level comments are unavailable (HTTP "+response.status+").");
+   const commenters=[];
+   for(const record of text.split("|")){
+    if(!record||record.startsWith("#"))continue;
+    const parts=record.split("~");
+    const value=(key:string)=>{const index=parts.indexOf(key);return index>=0?String(parts[index+1]||""):""};
+    const usernameIndex=parts.indexOf("6");
+    const username=usernameIndex>=0?String(parts[usernameIndex+2]||""):"";
+    const playerID=value("3");
+    if(username||/^[0-9]+$/.test(playerID))commenters.push({username,playerID,accountID:""});
+   }
+   return reply({ok:true,levelID:id,commenters,source:"Boomlings"});
+  }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,180)},502)}
+ }
+ if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){");
    const phrase='"'+escaped+'"';
    const query=/^\\d{1,12}$/.test(rawQuery)
     ?'uploader:gd_level_archive_ AND identifier:"gd-level-archive-'+rawQuery+'"'
