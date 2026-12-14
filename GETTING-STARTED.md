@@ -4,7 +4,7 @@ This guide is written for someone who does not normally use GitHub, Supabase, or
 
 ## What is already set up
 
-You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
+You do not need to configure GitHub, Supabase, Cloudflare, or API keys for normal scheduled processing. The optional **Run server now** button needs a one-time GitHub token setup described below.
 
 - The archive website is online.
 - The database is connected.
@@ -43,6 +43,18 @@ Branch scans are limited to 20 creator profiles, three commenter hops, 20 levels
 ### View the latest server process
 
 Choose **View last server process** beneath the main input area to retrieve the latest job submitted from your current network. It shows whether the job is queued, running, completed, failed, or cancelled, along with progress, completion counts, warnings, and any recorded error. This works after the browser has been closed or reopened; the job record remains on the server.
+
+### Run the server workers immediately
+
+Use **Run server now** beside **View last server process** to request an immediate run of whichever worker has queued or expired jobs. This sends a server-to-server request to GitHub Actions; the website itself does not perform the scan.
+
+This optional button needs a one-time setup:
+
+1. Create a GitHub fine-grained personal access token, restricted to this repository, with **Actions: Read and write** permission. The token must be allowed to dispatch workflows.
+2. In the Supabase project dashboard, open **Edge Functions → Secrets** and add `GITHUB_ACTIONS_TOKEN` with that token as its value.
+3. The archive API deployment will then use the secret automatically. Do not put the token in `index.html`, browser storage, or a public repository file.
+
+The normal five-minute scheduled workers continue to run even when this optional secret is not configured. Manual-run requests are rate-limited, and workers are dispatched only when their queue has work available.
 
 ### When it is safe to leave
 
