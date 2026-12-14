@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check resumable branch-scan worker syntax
+        run: node --check scripts/branch-scan-worker.mjs
       - name: Check uploader JavaScript syntax
         run: node --check scripts/hourly-uploader.mjs
       - name: Check archived-row cleanup syntax
