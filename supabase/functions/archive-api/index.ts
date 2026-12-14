@@ -7,7 +7,14 @@ const secretKeys=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}");
 const serviceKey=secretKeys.default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 if(!serviceKey)throw new Error("Supabase secret API key is not configured.");
 const db=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
-async function gdb(path:string){const r=await fetch("https://gdbrowser.com/api"+path);const t=await r.text();if(!r.ok)throw Error("GDBrowser returned HTTP "+r.status+": "+t.slice(0,160));try{return JSON.parse(t)}catch{throw Error("GDBrowser returned invalid JSON.")}}
+async function gdb(path:string){
+ const r=await fetch("https://gdbrowser.com/api"+path,{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
+ const t=await r.text();
+ if(!r.ok)throw Error("GDBrowser returned HTTP "+r.status+": "+t.slice(0,160));
+ let data:any;try{data=JSON.parse(t)}catch{throw Error("GDBrowser returned invalid JSON.")};
+ if(data===-1||data==="-1"||data?.error)throw Error("GDBrowser returned no data: "+String(data?.error||data).slice(0,160));
+ return data;
+}
 async function publicRateAllowed(req:Request){
  const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip));
@@ -171,26 +178,54 @@ Deno.serve(async(req)=>{
   if(!/^[0-9]{1,12}$/.test(id))return reply({error:"A numeric Geometry Dash level ID is required."},400);
   try{
    if(!await publicRateAllowed(req))return reply({error:"Comment lookup rate limit reached. Wait a minute and try again."},429);
-   const body=new URLSearchParams({levelID:id,page:String(page),count:"20",total:"0",mode:"0",secret:"Wmfd2893gb7",gameVersion:"22",binaryVersion:"51"});
-   const response=await fetch("https://www.boomlings.com/database/getGJComments21.php",{method:"POST",headers:{"user-agent":"","content-type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000)});
-   const text=await response.text();
-   if(!response.ok||!text||text.trim()==="-1")throw Error("Public level comments are unavailable (HTTP "+response.status+").");
-   const records=text.split("|").filter(record=>record&&!record.startsWith("#"));
-   const commenters=[];
-   for(const record of records){
-    const parts=record.split("~");
-    let username="",playerID="",accountID="";
-    for(let index=0;index<parts.length-1;index++){
-     const key=parts[index];
-     if(key==="3")playerID=String(parts[index+1]||"");
-     // Key 6 contains "messageID:1"; the following field is the username.
-     if(key==="6")username=String(parts[index+2]||"").trim();
-     if(key==="16")accountID=String(parts[index+1]||"").split("#",1)[0];
+   let primaryError:any=null;
+   try{
+    const body=new URLSearchParams({levelID:id,page:String(page),count:"20",total:"0",mode:"0",secret:"Wmfd2893gb7",gameVersion:"22",binaryVersion:"51"});
+    const response=await fetch("https://www.boomlings.com/database/getGJComments21.php",{method:"POST",headers:{"user-agent":"","content-type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000)});
+    const text=await response.text();
+    if(!response.ok||!text||text.trim()==="-1")throw Error("Boomlings comments endpoint returned HTTP "+response.status+(text.trim()?" ("+text.trim().slice(0,80)+")":" with an empty response")+".");
+    const records=text.split("|").filter(record=>record&&!record.startsWith("#"));
+    const commenters=[];
+    for(const record of records){
+     const parts=record.split("~");
+     let username="",playerID="",accountID="";
+     for(let index=0;index<parts.length-1;index++){
+      const key=parts[index];
+      if(key==="3")playerID=String(parts[index+1]||"");
+      if(key==="6")username=String(parts[index+2]||"").trim();
+      if(key==="16")accountID=String(parts[index+1]||"").split("#",1)[0];
+     }
+     if(username||/^[0-9]{1,12}$/.test(accountID))commenters.push({username,playerID,accountID});
     }
-    if(username||/^[0-9]{1,12}$/.test(accountID))commenters.push({username,playerID,accountID});
+    return reply({ok:true,levelID:id,page,commenters,returned:records.length,hasMore:records.length===20,source:"Boomlings"});
+   }catch(error){primaryError=error}
+
+   // Boomlings can reject requests originating from server networks. Fall back
+   // to GDBrowser's public comments endpoint when that happens.
+   try{
+    const data=await gdb("/comments/"+encodeURIComponent(id)+"?page="+page+"&count=20");
+    const raw=Array.isArray(data)?data:
+     Array.isArray(data?.comments)?data.comments:
+     Array.isArray(data?.data)?data.data:
+     Array.isArray(data?.results)?data.results:[];
+    const byIdentity=new Map<string,any>();
+    for(const comment of raw){
+     if(!comment||typeof comment!=="object")continue;
+     const commenter={
+      username:String(comment.username||comment.name||comment.user?.username||"").trim().slice(0,100),
+      playerID:String(comment.playerID||comment.playerId||comment.userID||comment.user?.playerID||""),
+      accountID:String(comment.accountID||comment.accountId||comment.user?.accountID||"").split("#",1)[0]
+     };
+     if(!commenter.username&&!/^[0-9]{1,12}$/.test(commenter.accountID))continue;
+     const key=commenter.accountID||commenter.playerID||commenter.username.toLowerCase();
+     if(!byIdentity.has(key))byIdentity.set(key,commenter);
+    }
+    const commenters=[...byIdentity.values()];
+    return reply({ok:true,levelID:id,page,commenters,returned:raw.length,hasMore:raw.length>=20,source:"GDBrowser"});
+   }catch(fallbackError){
+    throw Error("Boomlings comment lookup failed ("+String(primaryError?.message||primaryError)+"); GDBrowser fallback failed ("+String(fallbackError?.message||fallbackError)+").");
    }
-   return reply({ok:true,levelID:id,page,commenters,returned:records.length,hasMore:records.length===20,source:"Boomlings"});
-  }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,180)},502)}
+  }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,240)},502)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
