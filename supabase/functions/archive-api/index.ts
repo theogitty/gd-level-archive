@@ -8,6 +8,14 @@ const serviceKey=secretKeys.default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 if(!serviceKey)throw new Error("Supabase secret API key is not configured.");
 const db=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
 async function gdb(path:string){const r=await fetch("https://gdbrowser.com/api"+path);const t=await r.text();if(!r.ok)throw Error("GDBrowser returned HTTP "+r.status+": "+t.slice(0,160));try{return JSON.parse(t)}catch{throw Error("GDBrowser returned invalid JSON.")}}
+async function publicRateAllowed(req:Request){
+ const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
+ const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip));
+ const ipHash=hexDigest(hash);
+ const {data,error}=await db.rpc("consume_rate_limit",{p_ip_hash:ipHash,p_now:Date.now()});
+ if(error)throw error;
+ return data===true;
+}
 function archiveAdminAuthorized(req:Request){
  const expected=Deno.env.get("MANUAL_UPLOAD_SECRET")||"";
  const supplied=req.headers.get("x-archive-admin-token")||"";
@@ -78,6 +86,7 @@ Deno.serve(async(req)=>{
 
  if(req.method==="GET"&&path.endsWith("/archive/search")){
   try{
+   if(!await publicRateAllowed(req))return reply({error:"Search rate limit reached. Wait a minute and try again."},429);
    const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,120);
    if(rawQuery.length<2)return reply({error:"Enter at least two characters to search the Internet Archive profile."},400);
    const page=Math.min(400,Math.max(1,Number(url.searchParams.get("page")||1)||1));
@@ -107,9 +116,11 @@ Deno.serve(async(req)=>{
 
  if(req.method==="GET"&&path.endsWith("/branch/comments")){
   const id=String(url.searchParams.get("id")||"");
+  const page=Math.min(20,Math.max(0,Number(url.searchParams.get("page")||0)||0));
   if(!/^[0-9]{1,12}$/.test(id))return reply({error:"A numeric Geometry Dash level ID is required."},400);
   try{
-   const body=new URLSearchParams({levelID:id,page:"0",count:"100",total:"0",mode:"0",secret:"Wmfd2893gb7",gameVersion:"22",binaryVersion:"51"});
+   if(!await publicRateAllowed(req))return reply({error:"Comment lookup rate limit reached. Wait a minute and try again."},429);
+   const body=new URLSearchParams({levelID:id,page:String(page),count:"20",total:"0",mode:"0",secret:"Wmfd2893gb7",gameVersion:"22",binaryVersion:"51"});
    const response=await fetch("https://www.boomlings.com/database/getGJComments21.php",{method:"POST",headers:{"user-agent":"","content-type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000)});
    const text=await response.text();
    if(!response.ok||!text||text.trim()==="-1")throw Error("Public level comments are unavailable (HTTP "+response.status+").");
@@ -123,7 +134,7 @@ Deno.serve(async(req)=>{
     const playerID=value("3");
     if(username||/^[0-9]+$/.test(playerID))commenters.push({username,playerID,accountID:""});
    }
-   return reply({ok:true,levelID:id,commenters,source:"Boomlings"});
+   return reply({ok:true,levelID:id,page,commenters,returned:commenters.length,hasMore:commenters.length===20,source:"Boomlings"});
   }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,180)},502)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){
@@ -446,6 +457,7 @@ Deno.serve(async(req)=>{
   }
 
   if(path.endsWith("/archive/check")){
+   if(!await publicRateAllowed(req))return reply({error:"Archive duplicate-check rate limit reached. Wait a minute and try again."},429);
    if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>100)return reply({error:"Supply between 1 and 100 level IDs for the Internet Archive check."},400);
    const ids=[...new Set(body.ids.map((value:any)=>String(value)))];
    if(ids.some((id:string)=>!/^[0-9]{1,12}$/.test(id)))return reply({error:"Invalid level ID."},400);
