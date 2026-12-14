@@ -7,6 +7,7 @@ on:
       - "supabase/config.toml"
       - "supabase/migrations/20261214010000_gdla_branch_scan_jobs.sql"
       - "supabase/migrations/20261214023000_gdla_level_submission_jobs.sql"
+      - "supabase/migrations/20261214043000_gdla_atomic_worker_claims.sql"
       - ".github/workflows/deploy-supabase.yml"
   workflow_dispatch:
 jobs:
@@ -59,6 +60,27 @@ jobs:
           fi
           echo "Durable ID/profile submission job schema applied."
           cat /tmp/gdla-submission-migration.json
+      - name: Apply atomic parallel worker-claim migration
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          SQL_FILE="supabase/migrations/20261214043000_gdla_atomic_worker_claims.sql"
+          test -s "$SQL_FILE"
+          PAYLOAD="$(jq -n --arg name "20261214043000_gdla_atomic_worker_claims" --rawfile query "$SQL_FILE" '{name: $name, query: $query}')"
+          STATUS="$(curl --silent --show-error --output /tmp/gdla-worker-claims-migration.json --write-out '%{http_code}' \
+            --request POST \
+            --url "https://api.supabase.com/v1/projects/ripiqfcdurmdwgawgbva/database/migrations" \
+            --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data "$PAYLOAD")"
+          if [ "$STATUS" != "200" ]; then
+            echo "Supabase atomic worker-claim migration returned HTTP $STATUS."
+            cat /tmp/gdla-worker-claims-migration.json
+            exit 1
+          fi
+          echo "Atomic parallel worker claims are available."
+          cat /tmp/gdla-worker-claims-migration.json
       - name: Deploy archive API
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
