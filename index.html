@@ -84,7 +84,7 @@ forceUploadButton.addEventListener("click",async()=>{
 fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");healthLabel.textContent="Archive online · "+d.pending+" waiting · "+d.uploaded+" archived";}).catch(()=>{healthLabel.textContent="Archive status could not be checked right now.";});
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
 const branchButton=document.getElementById("branchScan"),branchStatus=document.getElementById("branchStatus");
-let lastBranchProfiles=[],activeBranchJobId=null,branchPollTimer=null;
+let lastBranchProfiles=[],activeBranchJobId=null,branchPollTimer=null,submissionPollTimer=null;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function gdbJson(path){
  let last;
@@ -194,35 +194,51 @@ form.addEventListener("submit",async e=>{
  try{
   const entries=[...new Set(field.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))].map(parseSubmission);
   if(!entries.length)throw Error("Enter at least one level ID, level link, or creator profile link.");
-  const byId=new Map(),warnings=[];
-  for(const item of entries){
-   if(item.kind==="level"){
-    status.textContent="Reading level "+item.id+"…";
-    const level=await getLevelMetadata(item.id);byId.set(level.id,level);
-   }else{
-    const result=await fetchProfileLevels(item);for(const level of result.levels)byId.set(level.id,level);
-    if(result.warning)warnings.push(result.profile.name+": "+result.warning);
-   }
-  }
-  const levels=[...byId.values()];
-  if(!levels.length)throw Error("No valid levels were found.");
+  if(entries.length>100)throw Error("A single server submission can contain at most 100 IDs/profile links.");
+  const profileCount=entries.filter(item=>item.kind==="profile"||item.kind==="profileAccount").length;
+  if(profileCount>20)throw Error("A single server submission can contain at most 20 creator profiles.");
   lastBranchProfiles=entries.filter(item=>item.kind==="profile"||item.kind==="profileAccount");
-  branchButton.disabled=!lastBranchProfiles.length;
-  status.textContent="Checking "+levels.length+" discovered level(s) against Supabase and Internet Archive…";
-  const known=await checkKnown(levels.map(x=>x.id)),fresh=levels.filter(x=>!known.has(String(x.id)));
-  if(!fresh.length){status.textContent="All "+levels.length+" discovered level(s) are already in the archive queue or database."+(warnings.length?" "+warnings.join(" "):"");return}
-  let saved=0,duplicates=levels.length-fresh.length,deferred=0;
-  for(let i=0;i<fresh.length;i+=100){
-   status.textContent="Submitting levels "+(i+1)+"–"+Math.min(i+100,fresh.length)+" of "+fresh.length+"…";
-   const r=await fetch(API+"/levels",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({levels:fresh.slice(i,i+100)})});
-   const d=await r.json();if(!r.ok)throw Error(d.error||"Queue submission failed.");
-   saved+=Number(d.saved||0);duplicates+=Number(d.duplicates||0);deferred+=Number(d.deferred||0);
-   if(i+100<fresh.length)await pause(250);
-  }
-  status.textContent="Added "+saved+" level(s); skipped "+duplicates+" known/duplicate level(s); deferred "+deferred+" because the queue is full."+(warnings.length?" Partial profile results: "+warnings.join(" "):"");
- }catch(err){status.textContent=err.message||String(err)}
+  branchButton.disabled=lastBranchProfiles.length===0;
+  status.textContent="Sending your request to the server…";
+  const response=await fetch(API+"/levels/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items:entries})});
+  const payload=await response.json();
+  if(!response.ok||!payload.ok||!payload.jobId)throw Error(payload.error||"The server could not save this submission.");
+  try{localStorage.setItem("gdla:last-submission-job",payload.jobId)}catch{}
+  status.textContent="Server accepted the submission. You can close this page now; processing will continue on the hosted worker. Job ID: "+payload.jobId;
+  pollSubmissionJob(payload.jobId);
+ }catch(error){status.textContent="Could not queue submission: "+String(error?.message||error)}
  finally{button.disabled=false}
 });
+
+function formatSubmissionJob(job){
+ const p=job.progress||{},summary=p.summary||{};
+ const progress=(p.inputsProcessed||0)+"/"+(p.inputsTotal||0)+" inputs · "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels discovered";
+ const totals=job.status==="completed"||job.status==="failed"
+  ?" Added "+(summary.added||0)+", skipped "+(summary.duplicates||0)+" known levels, already archived "+(summary.alreadyArchived||0)+", deferred "+(summary.deferred||0)+".":"";
+ return "Server-side submission "+job.status+". "+progress+". "+(p.detail||"")+totals+
+  (Array.isArray(p.warnings)&&p.warnings.length?" Warnings: "+p.warnings.slice(0,3).join(" | "):"")+(job.error?" Error: "+job.error:"");
+}
+async function pollSubmissionJob(jobId){
+ try{
+  const response=await fetch(API+"/levels/jobs?id="+encodeURIComponent(jobId),{cache:"no-store"});
+  const payload=await response.json();
+  if(!response.ok||!payload.ok)throw Error(payload.error||"Could not load submission status.");
+  const job=payload.job;
+  status.textContent=formatSubmissionJob(job)+(job.status==="queued"||job.status==="running"?" You can close this page; the server job will keep running.":"");
+  if(job.status==="queued"||job.status==="running"){
+   if(submissionPollTimer)clearTimeout(submissionPollTimer);
+   submissionPollTimer=setTimeout(()=>pollSubmissionJob(jobId),7000);
+  }else{
+   if(submissionPollTimer)clearTimeout(submissionPollTimer);
+   submissionPollTimer=null;
+   try{localStorage.removeItem("gdla:last-submission-job")}catch{}
+  }
+ }catch(error){
+  status.textContent="The server has accepted this submission. Its status is temporarily unavailable; it is not cancelled, and you can close the page. "+String(error?.message||error);
+  if(submissionPollTimer)clearTimeout(submissionPollTimer);
+  submissionPollTimer=setTimeout(()=>pollSubmissionJob(jobId),12000);
+ }
+}
 
 function readBranchProfiles(){
  const profiles=[],seen=new Set();
