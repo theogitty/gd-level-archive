@@ -468,6 +468,20 @@ Deno.serve(async(req)=>{
     }));
     for(const result of results)if(result.archived)archived.push(result.id);
    }
+   // If the Archive item exists but this database still calls the level pending,
+   // reconcile the row as uploaded so the scheduled six-hour purge can remove it.
+   for(const id of archived){
+    const identifier="gd-level-archive-"+id,verifiedAt=Date.now();
+    const {error}=await db.from("levels").update({
+     status:"uploaded",
+     archive_identifier:identifier,
+     archive_url:"https://archive.org/details/"+identifier,
+     archived_at:verifiedAt,
+     last_checked_at:verifiedAt,
+     last_error:null
+    }).eq("level_id",id).eq("status","pending");
+    if(error)throw error;
+   }
    return reply({checked:ids.length,archived});
   }
   if(path.endsWith("/levels/check")){
