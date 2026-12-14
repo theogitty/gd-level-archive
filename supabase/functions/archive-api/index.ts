@@ -274,7 +274,7 @@ Deno.serve(async(req)=>{
      if(!seen.has("account:"+id)){seen.add("account:"+id);items.push({kind:"profileAccount",id});}
     }else if(kind==="profile"){
      const name=String(input.name||"").trim().slice(0,100);
-     if(!/^[\\p{L}\\p{N}_. -]{1,100}$/u.test(name))continue;
+     if(!/^[\p{L}\p{N}_. -]{1,100}$/u.test(name))continue;
      const key="profile:"+name.toLowerCase();
      if(!seen.has(key)){seen.add(key);items.push({kind:"profile",name});}
     }
