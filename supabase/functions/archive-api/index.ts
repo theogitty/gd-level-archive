@@ -132,7 +132,8 @@ Deno.serve(async(req)=>{
     const usernameIndex=parts.indexOf("6");
     const username=usernameIndex>=0?String(parts[usernameIndex+2]||""):"";
     const playerID=value("3");
-    if(username||/^[0-9]+$/.test(playerID))commenters.push({username,playerID,accountID:""});
+    const accountID=value("16");
+    if(username||/^[0-9]+$/.test(playerID))commenters.push({username,playerID,accountID});
    }
    return reply({ok:true,levelID:id,page,commenters,returned:records.length,hasMore:records.length===20,source:"Boomlings"});
   }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,180)},502)}
