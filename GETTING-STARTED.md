@@ -18,6 +18,26 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 
 Website: https://theogitty.github.io/gd-level-archive/
 
+## Branch scans and Internet Archive search
+
+The GitHub Pages site now has **Search archived levels** near the top. Search by Geometry Dash username, level name, or level ID. Search results link to the matching item on the [GD Level Archive Internet Archive profile](https://archive.org/details/@gd_level_archive_).
+
+To start a branch scan:
+
+1. Paste a creator's GDBrowser profile link into the main level/profile box.
+2. Choose **Add levels** first. This fetches the creator's public uploaded-level metadata and enables **Branch scan**.
+3. Choose **Branch scan** to inspect public comments on the creator's levels and recursively inspect the levels belonging to commenters.
+4. The scan checks comments even on levels already known to GDLA. Before submitting new rows, it checks both Supabase and the deterministic Internet Archive item (gd-level-archive-{levelID}) for an existing .gdlvl file.
+
+To keep this public crawler bounded, one run checks at most 20 creator profiles, three commenter hops, 20 levels per profile, and up to five pages of 20 public comments per level. It is rate-limited and pauses between comment-page requests. The limits are intentional: an unrestricted social-graph crawl could grow indefinitely and overload the game service.
+
+**Friends are not included.** Geometry Dash's friends-list endpoint requires authentication as the account whose friend list is requested. The branch scan only follows public comments and public uploaded-level profiles; it does not ask for, store, or reuse anyone's login credentials.
+
+The branch scan queues level metadata, not playable level strings. The existing hourly uploader only archives a row after complete playable data has been recovered. Use the existing daily Hugging Face recovery workflow and, when your computer's connection passes the read-only Boomlings probe, the local continuous acquisition worker described below. If a level has no playable string in any allowed source, it remains pending rather than being uploaded as an incomplete .gdlvl.
+
+**Duplicate and database retention:** when the Archive metadata endpoint confirms the exact .gdlvl file for a level, GDLA treats that Archive copy as authoritative and marks any corresponding pending Supabase row as uploaded. The scheduled cleanup removes uploaded rows at least six hours after their archived_at timestamp. It never deletes the Internet Archive item, and it does not delete pending or failed rows. Future submissions check Internet Archive again, so a removed Supabase row does not cause an existing .gdlvl to be uploaded a second time.
+
+
 ## Recover missing playable data from public Hugging Face snapshots
 
 GDLA has a targeted recovery workflow for the public dataset [yusp48/geometry-dash-levels](https://huggingface.co/datasets/yusp48/geometry-dash-levels). The source contains 2024 popular-level and February 2026 rated/featured snapshots. The full subsets total roughly 62.8 GB, so GDLA does **not** mirror or download the whole collection.
