@@ -124,9 +124,9 @@ Deno.serve(async(req)=>{
    const response=await fetch("https://www.boomlings.com/database/getGJComments21.php",{method:"POST",headers:{"user-agent":"","content-type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000)});
    const text=await response.text();
    if(!response.ok||!text||text.trim()==="-1")throw Error("Public level comments are unavailable (HTTP "+response.status+").");
+   const records=text.split("|").filter(record=>record&&!record.startsWith("#"));
    const commenters=[];
-   for(const record of text.split("|")){
-    if(!record||record.startsWith("#"))continue;
+   for(const record of records){
     const parts=record.split("~");
     const value=(key:string)=>{const index=parts.indexOf(key);return index>=0?String(parts[index+1]||""):""};
     const usernameIndex=parts.indexOf("6");
@@ -134,7 +134,7 @@ Deno.serve(async(req)=>{
     const playerID=value("3");
     if(username||/^[0-9]+$/.test(playerID))commenters.push({username,playerID,accountID:""});
    }
-   return reply({ok:true,levelID:id,page,commenters,returned:commenters.length,hasMore:commenters.length===20,source:"Boomlings"});
+   return reply({ok:true,levelID:id,page,commenters,returned:records.length,hasMore:records.length===20,source:"Boomlings"});
   }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,180)},502)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){
