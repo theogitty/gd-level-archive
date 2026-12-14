@@ -29,11 +29,11 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 
 - GitHub Pages serves the static frontend.
 - Supabase PostgreSQL stores levels, hourly run locks, and rate-limit counters.
-- Supabase Edge Function `archive-api` provides `GET /health`, `POST /levels/check`, `POST /levels`, and `POST /levels/gdex-import`. The health route checks the Edge Function's database credentials and reports pending/uploaded counts without exposing level data.
+- Supabase Edge Function `archive-api` provides health, intake, acquisition, Archive search, public-comment lookup, and duplicate-check routes. The health route reports pending/uploaded counts without exposing level data.
 - GitHub Actions runs the uploader hourly; it pages through up to 10,000 pending rows and processes only rows containing full imported level data. It orders retries by oldest check time. Boomlings fetches are paused while the upstream API returns HTTP 403, so rows without imported level data are left pending without repeated requests. A separate scheduled health workflow checks the public API and database every six hours.
 - Internet Archive remains the archive destination.
 
-The intake page supports numeric level IDs, GDBrowser level links, GDBrowser creator profiles (`/u/`, `/user/`, and `/profile/` links), full GDEX `.gmd` imports, GDShare `.gmd` imports, public GDHistory `.gdlvl` imports, and GDColon local created-level JSON imports. Creator profiles are paged through GDBrowser's public search API, deduplicated against the archive, and submitted in batches; this retrieves metadata only, not playable level strings. In-game curated-list imports remain unsupported because the original Worker could not reliably retrieve those lists from the upstream endpoint.
+The intake page supports numeric level IDs, GDBrowser level links, GDBrowser creator profiles (`/u/`, `/user/`, and `/profile/` links), full GDEX `.gmd` imports, GDShare `.gmd` imports, public GDHistory `.gdlvl` imports, and GDColon local created-level JSON imports. Creator profiles are paged through GDBrowser's public search API; this retrieves metadata only, not playable level strings. The Branch scan follows public commenters to their uploaded levels and continues for up to three hops, with limits of 20 creator profiles and 20 levels per profile. It inspects comments even on levels already present in the archive, then checks both Supabase and the Internet Archive before adding metadata-only rows. It does not enumerate friends: Geometry Dash's friends-list endpoint requires the target account's own authenticated account credentials. The GitHub Pages search queries items in the `gd_level_archive_` Internet Archive uploader collection by username/creator text, title, or level ID.
 
 ## GDColon local save import
 
@@ -118,8 +118,9 @@ The audit implementation is `scripts/hf-dataset-audit.mjs`, with workflow `.gith
 - Keep the existing Cloudflare Worker and D1 unchanged until the replacement is verified and reconciled.
 - The 561-row export is a point-in-time snapshot.
 - Never commit credentials. GitHub Actions secrets are used for server-side uploader credentials. Supabase supplies its secret API key to Edge Functions as a built-in secret.
-- The latest tested Boomlings requests returned HTTP 403. The uploader records the error and pauses the selected haul without marking levels archived. Hosting migration does not remove this upstream restriction.
+- The latest tested Boomlings requests returned HTTP 403. The uploader records the error and pauses the selected haul without marking levels archived. Branch scans and GDBrowser profile searches add metadata only; they do not make playable level strings available. Hosting migration does not remove this upstream restriction.
 - The uploader preserves the existing `.gdlvl` plist field layout and Archive metadata convention: item title is only the level name; description is creator, level ID, difficulty, and source date separated by ` - `. If no date is available, it uses `Unknown date`; it does not invent a date.
+- A verified Internet Archive item is treated as the duplicate source of truth. Existing pending rows discovered to have a matching archived `.gdlvl` are reconciled as uploaded. A scheduled hourly cleanup deletes uploaded Supabase rows six hours after `archived_at`; it never deletes the Internet Archive item or pending/failed rows. The intake duplicate check queries the deterministic `gd-level-archive-{id}` item after the database row has been purged.
 - A small Internet Archive S3 text-object test succeeded earlier, but a production `.gdlvl` upload and metadata verification remain untested.
 - GitHub Actions scheduled runs can be delayed; free-tier services have usage limits and are not an unconditional uptime guarantee.
 
