@@ -5,7 +5,7 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Missing Supabase worker configuration.");
 
-const BASE = SUPABASE_URL.replace(/\\/+$/, "") + "/rest/v1/";
+const BASE = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/";
 const HEADERS = {
   apikey: SUPABASE_KEY,
   ...(SUPABASE_KEY.startsWith("sb_secret_") ? {} : { authorization: "Bearer " + SUPABASE_KEY }),
