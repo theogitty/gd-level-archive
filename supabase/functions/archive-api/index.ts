@@ -274,21 +274,43 @@ Deno.serve(async(req)=>{
    if(!await publicRateAllowed(req))return reply({ok:false,error:"Manual server-run rate limit reached. Wait a minute before trying again."},429);
    const githubToken=Deno.env.get("GITHUB_ACTIONS_TOKEN")||"";
    if(!githubToken)return reply({ok:false,error:"Manual runs are not configured yet. Add GITHUB_ACTIONS_TOKEN to the Supabase Edge Function secrets."},503);
-   const now=Date.now();
+   const now=Date.now(),MAX_CONCURRENT_WORKERS=20,MAX_WORKERS_PER_TYPE=10;
    const workers=[
-    {type:"level_submission",label:"ID/profile worker",workflow:"level-submission-worker.yml"},
-    {type:"branch_scan",label:"branch-scan worker",workflow:"branch-scan-worker.yml"}
+    {type:"level_submission",label:"ID/profile worker",workflow:"level-submission-worker.yml",queued:0,expired:0,active:0,desired:0},
+    {type:"branch_scan",label:"branch-scan worker",workflow:"branch-scan-worker.yml",queued:0,expired:0,active:0,desired:0}
    ];
+   const {data:runningRows,error:runningError}=await db.from("branch_scan_jobs")
+    .select("job_type,lease_until").eq("status","running").limit(1000);
+   if(runningError)throw runningError;
+   const running=Array.isArray(runningRows)?runningRows:[];
+   for(const worker of workers){
+    const {count,error}=await db.from("branch_scan_jobs").select("id",{count:"exact",head:true})
+     .eq("job_type",worker.type).eq("status","queued");
+    if(error)throw error;
+    worker.queued=count||0;
+    const leases=running.filter(row=>row.job_type===worker.type);
+    worker.active=leases.filter(row=>Number(row.lease_until||0)>now).length;
+    worker.expired=leases.length-worker.active;
+   }
+   const activeTotal=workers.reduce((sum,worker)=>sum+worker.active,0);
+   let availableSlots=Math.max(0,MAX_CONCURRENT_WORKERS-activeTotal);
+   // Allocate slots fairly between both queues, with no more than ten
+   // parallel runners for either job type.
+   while(availableSlots>0){
+    let assigned=false;
+    for(const worker of workers){
+     const wanted=Math.min(worker.queued+worker.expired,MAX_WORKERS_PER_TYPE);
+     if(worker.desired<wanted&&availableSlots>0){
+      worker.desired++;
+      availableSlots--;
+      assigned=true;
+     }
+    }
+    if(!assigned)break;
+   }
    const results=await Promise.all(workers.map(async(worker)=>{
+    if(!worker.desired)return {...worker,triggered:false};
     try{
-     const {count:queued,error:queuedError}=await db.from("branch_scan_jobs")
-      .select("id",{count:"exact",head:true}).eq("job_type",worker.type).eq("status","queued");
-     if(queuedError)throw queuedError;
-     const {count:expired,error:expiredError}=await db.from("branch_scan_jobs")
-      .select("id",{count:"exact",head:true}).eq("job_type",worker.type).eq("status","running").lt("lease_until",now);
-     if(expiredError)throw expiredError;
-     const pending=(queued||0)+(expired||0);
-     if(!pending)return {type:worker.type,label:worker.label,triggered:false,pending:0};
      const response=await fetch("https://api.github.com/repos/theogitty/gd-level-archive/actions/workflows/"+worker.workflow+"/dispatches",{
       method:"POST",
       headers:{
@@ -297,29 +319,41 @@ Deno.serve(async(req)=>{
        "x-github-api-version":"2022-11-28",
        "content-type":"application/json"
       },
-      body:JSON.stringify({ref:"main"}),
+      body:JSON.stringify({ref:"main",inputs:{worker_count:String(worker.desired)}}),
       signal:AbortSignal.timeout(15000)
      });
      if(response.status!==204){
       const detail=(await response.text()).slice(0,240);
       throw Error("HTTP "+response.status+(detail?": "+detail:""));
      }
-     return {type:worker.type,label:worker.label,triggered:true,pending};
+     return {...worker,triggered:true};
     }catch(error){
-     return {type:worker.type,label:worker.label,triggered:false,pending:0,error:String(error?.message||error).slice(0,300)};
+     return {...worker,triggered:false,error:String(error?.message||error).slice(0,300)};
     }
    }));
    const triggered=results.filter(item=>item.triggered);
    const failed=results.filter(item=>item.error);
-   const skipped=results.filter(item=>!item.triggered&&!item.error);
+   const pending=workers.reduce((sum,worker)=>sum+worker.queued+worker.expired,0);
+   const active=workers.reduce((sum,worker)=>sum+worker.active,0);
+   const responseMessage=triggered.length
+    ?"Started "+triggered.reduce((sum,item)=>sum+item.desired,0)+" worker(s) across "+triggered.map(item=>item.label).join(" and ")+"."
+    :failed.length
+     ?"One or more worker groups could not be started."
+     :active
+      ?pending
+       ?pending+" job(s) are waiting; "+active+" worker(s) are already active and "+Math.max(0,MAX_CONCURRENT_WORKERS-active)+" worker slot(s) are free. Try again if the queue does not move."
+       :active+" worker(s) are already active. No additional run is needed right now."
+      :"There are no queued, expired, or currently running server jobs.";
    return reply({
     ok:failed.length===0,
-    triggered,
-    skipped,
+    triggered:triggered.map(item=>({type:item.type,label:item.label,workers:item.desired,queued:item.queued,expired:item.expired})),
+    skipped:results.filter(item=>!item.triggered&&!item.error).map(item=>({
+     type:item.type,label:item.label,queued:item.queued,expired:item.expired,alreadyRunning:item.active
+    })),
     errors:failed.map(item=>item.label+": "+item.error),
-    message:triggered.length
-     ?"Immediate server run requested for "+triggered.map(item=>item.label).join(" and ")+"."
-     :failed.length?"One or more workers could not be started.":"There are no queued or expired server jobs to run."
+    activeWorkers:active,maxConcurrentWorkers:MAX_CONCURRENT_WORKERS,
+    queuedJobs:pending,
+    message:responseMessage
    },failed.length?502:202);
   }catch(e){console.error("manual server worker dispatch",e);return reply({ok:false,error:"Could not start the manual server run: "+String(e?.message||e).slice(0,260)},503)}
  }
@@ -361,11 +395,11 @@ Deno.serve(async(req)=>{
    const {count:recentCount,error:recentError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).gte("created_at",now-10*60*1000).contains("state_json",{requesterHash});
    if(recentError)throw recentError;
-   if((recentCount||0)>=3)return reply({error:"You have started three archive jobs in the last ten minutes. Let one finish before starting another."},429);
+   if((recentCount||0)>=25)return reply({error:"You have started 25 archive jobs in the last ten minutes. Let some finish before starting more."},429);
    const {count,error:countError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).in("status",["queued","running"]);
    if(countError)throw countError;
-   if((count||0)>=20)return reply({error:"The server job queue is full. Try again after another job finishes."},429);
+   if((count||0)>=100)return reply({error:"The server job queue is full (100 active or waiting jobs). Try again after some jobs finish."},429);
    const state={
     phase:"discover",requesterHash,inputQueue:items.map(item=>({item,attempts:0})),currentProfile:null,
     inputsProcessed:0,inputsTotal:items.length,profilesScanned:0,levelsDiscovered:0,warnings:[],
@@ -413,11 +447,11 @@ Deno.serve(async(req)=>{
    const {count:recentCount,error:recentError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).gte("created_at",now-10*60*1000).contains("state_json",{requesterHash});
    if(recentError)throw recentError;
-   if((recentCount||0)>=3)return reply({error:"You have started three branch scans in the last ten minutes. Let one finish before starting another."},429);
+   if((recentCount||0)>=3)return reply({error:"You have started 25 archive jobs in the last ten minutes. Let some finish before starting more."},429);
    const {count,error:countError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).in("status",["queued","running"]);
    if(countError)throw countError;
-   if((count||0)>=20)return reply({error:"The server branch-scan queue is full. Try again after another scan finishes."},429);
+   if((count||0)>=20)return reply({error:"The server job queue is full (100 active or waiting jobs). Try again after some jobs finish."},429);
    const profileQueue=[],queuedProfileKeys:any={};
    for(const item of profiles){
     const key=String(item.name||item.id).toLowerCase();
