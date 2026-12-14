@@ -34,7 +34,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <p id="forceUploadStatus" role="status" aria-live="polite"></p>
 </section><p>Paste Geometry Dash level IDs, GDBrowser level links, or creator profile links, one per line.</p>
 <form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262&#10;https://gdbrowser.com/u/creatorname"></textarea><div class="action-row"><button id="submit" type="submit">Queue levels</button><button id="branchScan" class="secondary-button" type="button" disabled>Start branch scan</button></div><p id="status" role="status" aria-live="polite"></p><p class="branch-note">Starts a saved server-side job directly from the profile link; you do not need to click Add levels first. A GitHub-hosted worker checks the queue every five minutes, checkpoints progress, and continues after you close or refresh this page. Already-archived levels are still inspected. Private friend lists are not accessible without each player's authenticated account.</p><p id="branchStatus" role="status" aria-live="polite"></p>
-<div class="action-row" style="justify-content:flex-start"><button id="viewLastServerProcess" class="secondary-button" type="button">View last server process</button></div><p id="lastServerProcessStatus" role="status" aria-live="polite"></p></form>
+<div class="action-row" style="justify-content:flex-start"><button id="runServerNow" class="secondary-button" type="button">Run server now</button><button id="viewLastServerProcess" class="secondary-button" type="button">View last server process</button></div><p id="runServerNowStatus" role="status" aria-live="polite"></p><p id="lastServerProcessStatus" role="status" aria-live="polite"></p><p class="note">Manual runs start queued workers immediately. This optional button needs the GITHUB_ACTIONS_TOKEN Supabase Function secret; scheduled processing does not depend on it.</p></form>
 <section aria-labelledby="gdex-heading">
 <h2 id="gdex-heading">Import GMD level backups</h2>
 <p>Select one or more full <code>.gmd</code> level files exported by GDEX or GDShare, or downloaded from a public GMD backup. The importer accepts both plain and compressed <code>k4</code> level strings and expands compressed data locally in your browser. For GDShare, open <strong>My Levels</strong> in Geometry Dash, select your levels, and use its export button to save them as individual <code>.gmd</code> files. Complete level data is saved so the hourly uploader can work without contacting Boomlings. GDShare 1.6.0 targets Geometry Dash 2.2081 on Android and iOS; do not assume it works on 2.2091. GDEX metadata-only JSON exports are not sufficient.</p>
@@ -87,6 +87,7 @@ fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
 const branchButton=document.getElementById("branchScan"),branchStatus=document.getElementById("branchStatus");
 const lastServerProcessButton=document.getElementById("viewLastServerProcess"),lastServerProcessStatus=document.getElementById("lastServerProcessStatus");
+const runServerNowButton=document.getElementById("runServerNow"),runServerNowStatus=document.getElementById("runServerNowStatus");
 let lastBranchProfiles=[],activeBranchJobId=null,branchPollTimer=null,submissionPollTimer=null,latestServerProcessTimer=null;
 
 function formatLatestServerProcess(job){
@@ -115,7 +116,7 @@ function formatLatestServerProcess(job){
 }
 async function refreshLatestServerProcess(showLoading=true){
  if(latestServerProcessTimer)clearTimeout(latestServerProcessTimer);
- lastServerProcessTimer=null;
+ latestServerProcessTimer=null;
  lastServerProcessButton.disabled=true;
  if(showLoading)lastServerProcessStatus.textContent="Checking the server for your latest process…";
  try{
@@ -137,7 +138,28 @@ async function refreshLatestServerProcess(showLoading=true){
   lastServerProcessButton.disabled=false;
  }
 }
+
 lastServerProcessButton.addEventListener("click",()=>refreshLatestServerProcess(true));
+runServerNowButton.addEventListener("click",async()=>{
+ runServerNowButton.disabled=true;
+ runServerNowStatus.textContent="Requesting an immediate server run…";
+ try{
+  const response=await fetch(API+"/jobs/run-now",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+  const payload=await response.json();
+  if(!response.ok&&!Array.isArray(payload.triggered))throw Error(payload.error||"The server could not start the workers.");
+  const messages=[];
+  if(Array.isArray(payload.triggered)&&payload.triggered.length)messages.push("Started: "+payload.triggered.map(item=>item.label).join(", ")+".");
+  if(Array.isArray(payload.skipped)&&payload.skipped.length)messages.push("No queued work for: "+payload.skipped.map(item=>item.label).join(", ")+".");
+  if(Array.isArray(payload.errors)&&payload.errors.length)messages.push("Errors: "+payload.errors.join(" | "));
+  runServerNowStatus.textContent=messages.join(" ")||payload.message||"The server did not start a worker.";
+  if(Array.isArray(payload.triggered)&&payload.triggered.length)await refreshLatestServerProcess(true);
+ }catch(error){
+  runServerNowStatus.textContent="Could not run the server now: "+String(error?.message||error);
+ }finally{
+  runServerNowButton.disabled=false;
+ }
+});
+
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function gdbJson(path){
