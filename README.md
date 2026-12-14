@@ -16,13 +16,13 @@ Migration workspace for the existing Cloudflare-hosted GD Level Archive.
 - [x] Enable GitHub Pages using **Settings → Pages → Source: GitHub Actions**.
 - [x] Add Actions secrets `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `IA_S3_ACCESS_KEY`, and `IA_S3_SECRET_KEY`.
 - [x] Deploy the Edge Function and frontend (initial deployment).
-- [ ] Verify a real `.gdlvl` upload and Internet Archive metadata.
+- [x] Confirm real `.gdlvl` items on Internet Archive (Seven Seas and six further items); continue checking the revised uploader's end-to-end byte-verification path.
 - [x] Add a read-only API/database health endpoint and scheduled health workflow.
 - [x] Make uploader queue selection page through the full 10,000-row queue and retry oldest-checked entries first.
 - [x] Add a read-only scheduled audit of Supabase REST access and pending queue contents.
 - [x] Add a browser-side importer for public GDHistory `.gdlvl` downloads.
 - [x] Correct imported `.gdlvl` metadata mapping for level length, downloads, game version, and version number.
-- [x] Latest read-only queue audit: 561 pending rows, 0 imported full level strings, 0 confirmed archived by the replacement.
+- [x] Historical 2026-12-11 migration audit: 561 pending rows, 0 imported full level strings, 0 confirmed archived at that point. This is superseded by the later live queue snapshot documented in GETTING-STARTED.md.
 - [ ] Re-export/reconcile D1 changes immediately before cutover.
 
 ## Replacement layout
