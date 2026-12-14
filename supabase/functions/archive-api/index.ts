@@ -251,11 +251,18 @@ Deno.serve(async(req)=>{
     profiles.push(kind==="profileAccount"?{kind,id:value}:{kind,name:value});
    }
    if(!profiles.length)return reply({error:"No valid public creator profiles were supplied."},400);
+   const now=Date.now();
+   const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
+   const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
+   const {count:recentCount,error:recentError}=await db.from("branch_scan_jobs")
+    .select("id",{count:"exact",head:true}).gte("created_at",now-10*60*1000).contains("state_json",{requesterHash});
+   if(recentError)throw recentError;
+   if((recentCount||0)>=3)return reply({error:"You have started three branch scans in the last ten minutes. Let one finish before starting another."},429);
    const {count,error:countError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).in("status",["queued","running"]);
    if(countError)throw countError;
    if((count||0)>=20)return reply({error:"The server branch-scan queue is full. Try again after another scan finishes."},429);
-   const now=Date.now(),profileQueue=[],queuedProfileKeys:any={};
+   const profileQueue=[],queuedProfileKeys:any={};
    for(const item of profiles){
     const key=String(item.name||item.id).toLowerCase();
     if(queuedProfileKeys[key])continue;
@@ -263,7 +270,7 @@ Deno.serve(async(req)=>{
     profileQueue.push({item,depth:0,attempts:0});
    }
    const state={
-    phase:"discover",profileQueue,queuedProfileKeys,processedProfileKeys:{},scannedPlayerIDs:{},
+    phase:"discover",requesterHash,profileQueue,queuedProfileKeys,processedProfileKeys:{},scannedPlayerIDs:{},
     commentQueue:[],queuedCommentPages:{},levelsById:{},profilesScanned:0,levelsDiscovered:0,
     commentsScanned:0,warnings:[],reconcileOffset:0,
     summary:{added:0,duplicates:0,alreadyArchived:0,deferred:0,unverified:0}
