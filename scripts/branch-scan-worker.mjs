@@ -40,10 +40,10 @@ function query(values) {
 }
 
 async function getOneJob(status, now) {
-  let filter = "status=eq." + status;
+  let filter = "job_type=eq.branch_scan&status=eq." + status;
   if (status === "running") filter += "&lease_until=lt." + now;
   const rows = await request("branch_scan_jobs?" + filter +
-    "&select=id,status,requested_profiles,state_json,progress_json,attempts&order=created_at.asc&limit=1");
+    "&select=id,status,requested_profiles,state_json,progress_json,attempts,started_at&order=created_at.asc&limit=1");
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }
 
@@ -51,7 +51,7 @@ async function claimJob() {
   const now = Date.now();
   const job = await getOneJob("queued", now) || await getOneJob("running", now);
   if (!job) return null;
-  const rows = await request("branch_scan_jobs?id=eq." + encodeURIComponent(job.id), {
+  const rows = await request("branch_scan_jobs?id=eq." + encodeURIComponent(job.id) + "&job_type=eq.branch_scan", {
     method: "PATCH",
     headers: { "content-type": "application/json", prefer: "return=representation" },
     body: JSON.stringify({
