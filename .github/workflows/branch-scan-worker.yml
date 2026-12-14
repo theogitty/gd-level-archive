@@ -26,6 +26,6 @@ jobs:
         run: node --check scripts/branch-scan-worker.mjs
       - name: Process one resumable server-side branch-scan chunk
         env:
-          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: node scripts/branch-scan-worker.mjs
