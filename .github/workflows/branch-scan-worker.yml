@@ -1,0 +1,31 @@
+name: Durable branch scan worker
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/branch-scan-worker.mjs"
+      - ".github/workflows/branch-scan-worker.yml"
+permissions:
+  contents: read
+concurrency:
+  group: gdla-branch-scan-worker
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check worker syntax
+        run: node --check scripts/branch-scan-worker.mjs
+      - name: Process one resumable server-side branch-scan chunk
+        env:
+          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/branch-scan-worker.mjs
