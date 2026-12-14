@@ -247,24 +247,28 @@ branchButton.addEventListener("click",async()=>{
     if(!discoveredLevels.has(String(level.id)))discoveredLevels.set(String(level.id),{...level,submissionMethod:"branch-comment"});
     scannedLevels++;
     try{
-     const response=await fetch(API+"/branch/comments?id="+encodeURIComponent(level.id),{cache:"no-store"});
-     const payload=await response.json();
-     if(!response.ok||!payload.ok)throw Error(payload.error||"Comment lookup failed for level "+level.id+".");
-     const commenters=Array.isArray(payload.commenters)?payload.commenters:[];
-     scannedComments+=commenters.length;
-     if(current.depth<MAX_DEPTH){
-      for(const commenter of commenters){
-       const handle=String(commenter.username||"").trim();
-       const accountID=String(commenter.accountID||"");
-       if(!handle&&!/^[0-9]{1,12}$/.test(accountID))continue;
-       const key=(handle||accountID).toLowerCase();
-       if(queuedHandles.has(key)||scannedCreators.size+queue.length>=MAX_PROFILES)continue;
-       queuedHandles.add(key);
-       queue.push({item:handle?{kind:"profile",name:handle}:{kind:"profileAccount",id:accountID},depth:current.depth+1});
+     for(let commentPage=0;commentPage<5;commentPage++){
+      const response=await fetch(API+"/branch/comments?id="+encodeURIComponent(level.id)+"&page="+commentPage,{cache:"no-store"});
+      const payload=await response.json();
+      if(!response.ok||!payload.ok)throw Error(payload.error||"Comment lookup failed for level "+level.id+".");
+      const commenters=Array.isArray(payload.commenters)?payload.commenters:[];
+      scannedComments+=commenters.length;
+      if(current.depth<MAX_DEPTH){
+       for(const commenter of commenters){
+        const handle=String(commenter.username||"").trim();
+        const accountID=String(commenter.accountID||"");
+        if(!handle&&!/^[0-9]{1,12}$/.test(accountID))continue;
+        const key=(handle||accountID).toLowerCase();
+        if(queuedHandles.has(key)||scannedCreators.size+queue.length>=MAX_PROFILES)continue;
+        queuedHandles.add(key);
+        queue.push({item:handle?{kind:"profile",name:handle}:{kind:"profileAccount",id:accountID},depth:current.depth+1});
+       }
       }
+      if(!payload.hasMore)break;
+      await pause(1000);
      }
     }catch(error){if(warnings.length<12)warnings.push("Level "+level.id+": "+String(error?.message||error))}
-    await pause(180);
+    await pause(100);
    }
    if(result.warning&&warnings.length<12)warnings.push(result.profile.name+": "+result.warning);
    await pause(300);
