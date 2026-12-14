@@ -299,7 +299,7 @@ Deno.serve(async(req)=>{
    while(availableSlots>0){
     let assigned=false;
     for(const worker of workers){
-     const wanted=Math.min(worker.queued+worker.expired,MAX_WORKERS_PER_TYPE);
+     const wanted=Math.min(worker.queued+worker.expired,Math.max(0,MAX_WORKERS_PER_TYPE-worker.active));
      if(worker.desired<wanted&&availableSlots>0){
       worker.desired++;
       availableSlots--;
