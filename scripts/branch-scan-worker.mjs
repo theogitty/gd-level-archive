@@ -76,7 +76,7 @@ async function saveJob(job, state, progress, status = "running", error = null) {
     lease_until: status === "running" ? now + JOB_LEASE_MS : null,
     ...(status === "completed" || status === "failed" || status === "cancelled" ? { finished_at: now } : {}),
   };
-  await request("branch_scan_jobs?id=eq." + encodeURIComponent(job.id), {
+  await request("branch_scan_jobs?id=eq." + encodeURIComponent(job.id) + "&job_type=eq.branch_scan", {
     method: "PATCH",
     headers: { "content-type": "application/json", prefer: "return=minimal" },
     body: JSON.stringify(patch),
