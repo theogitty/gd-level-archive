@@ -236,26 +236,44 @@ async function resolveProfile(item){
  if(!/^[0-9]{1,12}$/.test(playerID))throw Error("GDBrowser could not resolve the creator profile "+identifier+".");
  return {playerID,name:String(profile.username||profile.name||profile.author||identifier),accountID:String(profile.accountID||profile.accountId||"")};
 }
+async function fetchProfileLevelPage(profile,page,searchMode="player"){
+ const accountID=String(profile.accountID||"");
+ const creatorPath=/^[1-9][0-9]{0,11}$/.test(accountID)
+  ? "/search/*?creators="+encodeURIComponent(accountID)+"&count=500&page="+page : "";
+ if(searchMode==="creators"&&creatorPath){
+  return {rows:asArray(await gdbJson(creatorPath)),searchMode:"creators"};
+ }
+ let playerError=null;
+ try{
+  const data=await gdbJson("/search/"+encodeURIComponent(profile.playerID)+"?user=1&count=500&page="+page);
+  const rows=asArray(data);
+  if(rows.length||!creatorPath)return {rows,searchMode:"player"};
+ }catch(error){playerError=error}
+ if(creatorPath){
+  try{return {rows:asArray(await gdbJson(creatorPath)),searchMode:"creators"}}
+  catch(error){throw Error("Player-ID search failed ("+String(playerError?.message||"returned no levels")+
+   "); creator-account search failed ("+String(error?.message||error)+").")}
+ }
+ if(playerError)throw playerError;
+ return {rows:[],searchMode:"player"};
+}
 async function fetchProfileLevels(item,maxLevels=10000,progress=status){
- const profile=await resolveProfile(item),all=new Map();let warning="";
+ const profile=await resolveProfile(item),all=new Map();let warning="",searchMode="player";
  const maxPages=Math.min(500,Math.max(1,Math.ceil(maxLevels/10)));
  for(let page=0;page<maxPages&&all.size<maxLevels;page++){
   progress.textContent="Reading "+profile.name+"'s uploaded levels (page "+(page+1)+")…";
-  let data;
-  try{data=await gdbJson("/search/"+encodeURIComponent(profile.playerID)+"?user=1&count=500&page="+page)}
+  let pageResult;
+  try{pageResult=await fetchProfileLevelPage(profile,page,searchMode);searchMode=pageResult.searchMode}
   catch(e){if(!all.size)throw e;warning="Profile import stopped after page "+page+": "+e.message;break}
-  const levels=normalizeProfileLevels(data,profile);
+  const levels=normalizeProfileLevels(pageResult.rows,profile);
   if(!levels.length)break;
   let added=0;
   for(const level of levels){if(!all.has(level.id)){all.set(level.id,level);added++}if(all.size>=maxLevels)break}
   if(!added){warning="GDBrowser repeated a page; stopped to avoid importing duplicates.";break}
-  // GDBrowser's pages field is not a reliable total-page count.
-  // Live checks returned pages=1 even while page=1 and page=2 had more results.
-  // Continue until the endpoint returns fewer than its 10-result page size.
   if(levels.length<10)break;
   await pause(1000);
  }
- if(!all.size)throw Error("No uploaded levels were returned for "+profile.name+".");
+ if(!all.size)throw Error("No uploaded levels were returned for "+profile.name+" after checking the player ID"+(profile.accountID?" and creator account ID":"")+".");
  return {levels:[...all.values()],warning,profile};
 }
 async function getLevelMetadata(id){
