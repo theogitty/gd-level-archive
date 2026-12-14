@@ -312,6 +312,43 @@ async function resolveProfile(item) {
   };
 }
 
+async function fetchProfileLevelPage(profile, page, searchMode = "player") {
+  const accountID = String(profile.accountID || "");
+  const hasAccountID = /^[1-9][0-9]{0,11}$/.test(accountID);
+  const creatorPath = hasAccountID
+    ? "/search/*?creators=" + encodeURIComponent(accountID) + "&count=500&page=" + page
+    : "";
+
+  if (searchMode === "creators" && creatorPath) {
+    const data = await gdb(creatorPath);
+    return { rows: asArray(data), searchMode: "creators" };
+  }
+
+  let playerError = null;
+  try {
+    const data = await gdb("/search/" + encodeURIComponent(profile.playerID) +
+      "?user=1&count=500&page=" + page);
+    const rows = asArray(data);
+    if (rows.length || !creatorPath) return { rows, searchMode: "player" };
+  } catch (error) {
+    playerError = error;
+  }
+
+  if (creatorPath) {
+    try {
+      const data = await gdb(creatorPath);
+      return { rows: asArray(data), searchMode: "creators" };
+    } catch (error) {
+      throw new Error("Player-ID search failed (" +
+        String(playerError?.message || "returned no levels") +
+        "); creator-account search failed (" + String(error?.message || error) + ").");
+    }
+  }
+
+  if (playerError) throw playerError;
+  return { rows: [], searchMode: "player" };
+}
+
 function finishCurrentProfile(state) {
   state.currentProfile = null;
   state.inputQueue.shift();
@@ -335,13 +372,16 @@ async function processJob(job) {
       const current = state.currentProfile;
       const profile = current.profile;
       try {
-        const data = await gdb("/search/" + encodeURIComponent(profile.playerID) +
-          "?user=1&count=500&page=" + current.page);
-        const rawRows = asArray(data);
+        const pageResult = await fetchProfileLevelPage(profile, current.page, current.searchMode || "player");
+        const rawRows = pageResult.rows;
+        current.searchMode = pageResult.searchMode;
         const rows = rawRows.map((entry) => normalizeLevel(entry, profile, "creator-profile-likes")).filter(Boolean);
         if (!rows.length) {
+          addWarning(state, "No level results were returned for " + profile.name +
+            " by player ID " + profile.playerID +
+            (profile.accountID ? " or creator account ID " + profile.accountID : "") + ".");
           finishCurrentProfile(state);
-          await saveJob(job, state, progressFor(state, "running", "Finished reading " + profile.name + "'s profile."));
+          await saveJob(job, state, progressFor(state, "running", "No levels returned by the available profile searches for " + profile.name + "."));
           operations++;
           continue;
         }
@@ -421,6 +461,7 @@ async function processJob(job) {
           levelsFound: 0,
           pagesFetched: 0,
           attempts: 0,
+          searchMode: "player",
           seenLevelIds: {},
         };
         await saveJob(job, state, progressFor(state, "running", "Resolved creator profile " + profile.name + "."));
@@ -445,11 +486,11 @@ async function processJob(job) {
           progressFor(state, "failed", "No levels could be discovered or queued."),
           "failed",
           state.warnings.slice(0, 5).join(" | ") || "No levels could be discovered.");
-      } else {
-        await saveJob(job, state, progressFor(state, "completed", "Submission job completed."),
-          "completed");
+        return { status: "failed", state };
       }
-      return;
+      await saveJob(job, state, progressFor(state, "completed", "Submission job completed."),
+        "completed");
+      return { status: "completed", state };
     }
 
     throw new Error("Unknown level-submission phase: " + String(state.phase));
@@ -459,6 +500,7 @@ async function processJob(job) {
     progressFor(state, "queued", "Checkpoint saved. The next hosted worker will resume this submission."),
     "queued");
   console.log("Checkpointed level-submission job " + job.id + " after " + operations + " operations.");
+  return { status: "queued", state };
 }
 
 async function runWorker(workerNumber) {
@@ -469,7 +511,13 @@ async function runWorker(workerNumber) {
   }
   console.log("Worker " + workerNumber + " claimed durable level-submission job " + job.id + ".");
   try {
-    await processJob(job);
+    const result = await processJob(job);
+    const state = result?.state || {};
+    console.log("Level-submission job " + job.id + " saved as " + String(result?.status || "unknown") +
+      "; profiles=" + Number(state.profilesScanned || 0) +
+      "; levels=" + Number(state.levelsDiscovered || 0) +
+      "; added=" + Number(state.summary?.added || 0) +
+      "; warnings=" + (Array.isArray(state.warnings) ? state.warnings.length : 0) + ".");
   } catch (error) {
     const state = job.state_json && typeof job.state_json === "object"
       ? job.state_json
