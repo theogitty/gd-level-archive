@@ -365,13 +365,23 @@ async function archiveMetadata(id) {
   if (data?.is_dark === true || Number(data?.is_dark) === 1) {
     return { verified: false, archived: false, identifier, error: "Internet Archive item is dark/restricted" };
   }
-  if (!Array.isArray(data?.files)) return { verified: false, archived: false, identifier, error: "Archive metadata did not include a file list" };
+  // Internet Archive MDAPI returns an empty array (and some legacy paths
+  // return an empty object) when an item does not exist. That is a verified
+  // negative result, not a malformed metadata record.
+  if (Array.isArray(data) && data.length === 0) {
+    return { verified: true, archived: false, identifier };
+  }
+  if (data && typeof data === "object" && !Array.isArray(data) && Object.keys(data).length === 0) {
+    return { verified: true, archived: false, identifier };
+  }
+  if (!Array.isArray(data?.files)) {
+    return { verified: false, archived: false, identifier, error: "Archive metadata did not include a file list" };
+  }
   const suffix = "-" + id + ".gdlvl";
   const archived = data.files.some((file) =>
     typeof file?.name === "string" && (file.name.endsWith(suffix) || file.name === id + ".gdlvl"));
   return { verified: true, archived, identifier };
 }
-
 async function existingLevelRows(ids) {
   if (!ids.length) return [];
   const params = query({
@@ -624,7 +634,8 @@ async function runWorker(workerNumber) {
       "; profiles=" + Number(state.profilesScanned || 0) +
       "; levels=" + Number(state.levelsDiscovered || 0) +
       "; comments=" + Number(state.commentsScanned || 0) +
-      "; warnings=" + (Array.isArray(state.warnings) ? state.warnings.length : 0) + ".");
+      "; warnings=" + (Array.isArray(state.warnings) ? state.warnings.length : 0) +
+      "; warningSamples=" + JSON.stringify((Array.isArray(state.warnings) ? state.warnings : []).slice(0, 5)) + ".");
   } catch (error) {
     const state = job.state_json && typeof job.state_json === "object"
       ? job.state_json
