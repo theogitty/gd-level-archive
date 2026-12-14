@@ -74,6 +74,70 @@ Deno.serve(async(req)=>{
    return reply({ok:true,database:"reachable",pending:pending.count||0,uploaded:uploaded.count||0,checkedAt:new Date().toISOString()});
   }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database health check failed."},503)}
  }
+
+ if(req.method==="GET"&&path.endsWith("/archive/search")){
+  try{
+   const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,120);
+   if(rawQuery.length<2)return reply({error:"Enter at least two characters to search the Internet Archive profile."},400);
+   const page=Math.min(400,Math.max(1,Number(url.searchParams.get("page")||1)||1));
+   const escaped=rawQuery.replace(/\\/g,"\\\\").replace(/"/g,'\\"').replace(/[+!(){}\\[\\]^~*?:\\/|&]/g,"\\ if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){");
+   const phrase='"'+escaped+'"';
+   const query=/^\\d{1,12}$/.test(rawQuery)
+    ?'uploader:gd_level_archive_ AND identifier:"gd-level-archive-'+rawQuery+'"'
+    :'uploader:gd_level_archive_ AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
+   const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
+   for(const field of ["identifier","title","description","creator","date","downloads"])params.append("fl[]",field);
+   const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
+   if(!response.ok)throw Error("Internet Archive search returned HTTP "+response.status+".");
+   const result=await response.json();
+   const docs=Array.isArray(result?.response?.docs)?result.response.docs:[];
+   return reply({ok:true,total:Number(result?.response?.numFound||0),page,items:docs.map((item:any)=>({
+    identifier:String(item.identifier||""),
+    title:String(item.title||item.identifier||"Untitled level"),
+    description:String(item.description||""),
+    creator:String(item.creator||""),
+    date:String(item.date||""),
+    downloads:Number(item.downloads||0),
+    url:"https://archive.org/details/"+encodeURIComponent(String(item.identifier||""))
+   }))});
+  }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String(e?.message||e).slice(0,200)},502)}
+ }
+
+ if(req.method==="GET"&&path.endsWith("/branch/comments")){
+  const id=String(url.searchParams.get("id")||"");
+  if(!/^\\d{1,12}$/.test(id))return reply({error:"A numeric Geometry Dash level ID is required."},400);
+  try{
+   // GDBrowser currently provides a public comments proxy. It is a best-effort
+   // source; fall back to the documented public Boomlings comments endpoint.
+   try{
+    const data=await gdb("/comments/"+encodeURIComponent(id)+"?count=100&page=0&top=0");
+    const rows=Array.isArray(data)?data:(Array.isArray(data?.comments)?data.comments:Array.isArray(data?.results)?data.results:null);
+    if(rows){
+     const commenters=rows.map((row:any)=>({
+      username:String(row.username||row.author||row.playerName||row.user||"").slice(0,100),
+      playerID:String(row.playerID||row.playerId||row.userID||row.userId||"").slice(0,32),
+      accountID:String(row.accountID||row.accountId||"").slice(0,32)
+     })).filter((row:any)=>row.username||row.playerID);
+     return reply({ok:true,levelID:id,commenters,source:"GDBrowser"});
+    }
+   }catch{}
+   const body=new URLSearchParams({levelID:id,page:"0",count:"100",total:"0",mode:"0",secret:"Wmfd2893gb7",gameVersion:"22",binaryVersion:"51"});
+   const response=await fetch("https://www.boomlings.com/database/getGJComments21.php",{method:"POST",headers:{"user-agent":"","content-type":"application/x-www-form-urlencoded"},body,signal:AbortSignal.timeout(15000)});
+   const text=await response.text();
+   if(!response.ok||!text||text.trim()==="-1")throw Error("Public level comments are unavailable (HTTP "+response.status+").");
+   const commenters=[];
+   for(const record of text.split("|")){
+    if(!record||record.startsWith("#"))continue;
+    const parts=record.split("~");
+    const value=(key:string)=>{const index=parts.indexOf(key);return index>=0?String(parts[index+1]||""):""};
+    const usernameIndex=parts.indexOf("6");
+    const username=usernameIndex>=0?String(parts[usernameIndex+2]||""):"";
+    const playerID=value("3");
+    if(username||/^\\d+$/.test(playerID))commenters.push({username,playerID,accountID:""});
+   }
+   return reply({ok:true,levelID:id,commenters,source:"Boomlings"});
+  }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,180)},502)}
+ }
  if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
   try{
@@ -392,6 +456,32 @@ Deno.serve(async(req)=>{
    if(write.error)throw write.error;
    return reply({imported:true,id,source:meta.importSource,message:"Full GDEX level data saved. The hourly uploader will archive it without requesting Boomlings."});
   }
+
+  if(path.endsWith("/archive/check")){
+   if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>100)return reply({error:"Supply between 1 and 100 level IDs for the Internet Archive check."},400);
+   const ids=[...new Set(body.ids.map((value:any)=>String(value)))];
+   if(ids.some((id:string)=>!/^[0-9]{1,12}$/.test(id)))return reply({error:"Invalid level ID."},400);
+   const archived:string[]=[];
+   const concurrency=8;
+   for(let offset=0;offset<ids.length;offset+=concurrency){
+    const batch=ids.slice(offset,offset+concurrency);
+    const results=await Promise.all(batch.map(async(id:string)=>{
+     const identifier="gd-level-archive-"+id;
+     const response=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)});
+     if(response.status===404)return {id,archived:false};
+     if(!response.ok)throw Error("Internet Archive metadata check for "+id+" returned HTTP "+response.status+".");
+     const metadata=await response.json();
+     if(metadata?.is_dark===true||Number(metadata?.is_dark)===1)throw Error("Internet Archive item for level "+id+" is dark or restricted; the duplicate check cannot verify it.");
+     if(metadata&&typeof metadata==="object"&&(Array.isArray(metadata)?metadata.length===0:Object.keys(metadata).length===0))return {id,archived:false};
+     if(!Array.isArray(metadata?.files))throw Error("Internet Archive returned an unverifiable metadata record for level "+id+".");
+     const suffix="-"+id+".gdlvl";
+     const found=metadata.files.some((file:any)=>typeof file?.name==="string"&&(file.name.endsWith(suffix)||file.name===id+".gdlvl"));
+     return {id,archived:found};
+    }));
+    for(const result of results)if(result.archived)archived.push(result.id);
+   }
+   return reply({checked:ids.length,archived});
+  }
   if(path.endsWith("/levels/check")){
    if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>1000)return reply({error:"Supply between 1 and 1,000 level IDs."},400);
    const ids=[...new Set(body.ids.map((x:any)=>String(x)))];if(ids.some((x:string)=>!/^[0-9]{1,12}$/.test(x)))return reply({error:"Invalid level ID."},400);
@@ -410,7 +500,7 @@ Deno.serve(async(req)=>{
    for(const input of body.levels){if(!input||typeof input!=="object")continue;let d:any=input;if(!/^[0-9]{1,12}$/.test(String(d.id||"")))continue;
     const id=String(d.id);if(seen.has(id))continue;seen.add(id);
     const likes=Number(d.likes||0);if(!Number.isFinite(likes))return reply({error:"Invalid like count for level "+id+"."},400);
-    const meta={name:String(d.name||d.title||"").slice(0,500),author:String(d.author||"").slice(0,200),description:String(d.description||"").slice(0,4000),playerID:String(d.playerID||"").slice(0,32),accountID:String(d.accountID||"").slice(0,32),difficulty:String(d.difficulty||"").slice(0,40),length:String(d.length||"").slice(0,20),stars:Number.isFinite(Number(d.stars))?Number(d.stars):0,gameVersion:String(d.gameVersion||"").slice(0,20),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:Boolean(d.auto)||String(d.difficulty||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),coins:Number(d.coins||0),editorTime:Number(d.editorTime||0),totalEditorTime:Number(d.totalEditorTime||0),songIDs:String(d.songIDs||"").slice(0,1000),sfxIDs:String(d.sfxIDs||"").slice(0,1000),uploadDate:String(d.uploadDate||"").slice(0,100),submissionMethod:d.submissionMethod==="manual-id"?"manual-id":d.submissionMethod==="creator-profile-likes"?"creator-profile-likes":""};
+    const meta={name:String(d.name||d.title||"").slice(0,500),author:String(d.author||"").slice(0,200),description:String(d.description||"").slice(0,4000),playerID:String(d.playerID||"").slice(0,32),accountID:String(d.accountID||"").slice(0,32),difficulty:String(d.difficulty||"").slice(0,40),length:String(d.length||"").slice(0,20),stars:Number.isFinite(Number(d.stars))?Number(d.stars):0,gameVersion:String(d.gameVersion||"").slice(0,20),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:Boolean(d.auto)||String(d.difficulty||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),coins:Number(d.coins||0),editorTime:Number(d.editorTime||0),totalEditorTime:Number(d.totalEditorTime||0),songIDs:String(d.songIDs||"").slice(0,1000),sfxIDs:String(d.sfxIDs||"").slice(0,1000),uploadDate:String(d.uploadDate||"").slice(0,100),submissionMethod:d.submissionMethod==="manual-id"?"manual-id":d.submissionMethod==="creator-profile-likes"?"creator-profile-likes":d.submissionMethod==="branch-comment"?"branch-comment":""};
     normalized.push({level_id:id,source_url:"https://gdbrowser.com/"+id,status:"pending",submitted_at:Date.now(),title:meta.name||null,likes:Math.trunc(d.likes<0?-Math.abs(likes):likes),metadata_json:meta});
    }
    if(!normalized.length)return reply({error:"No valid level metadata was supplied."},400);
