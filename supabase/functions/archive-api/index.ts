@@ -130,6 +130,23 @@ Deno.serve(async(req)=>{
   }catch(e){console.error("branch job status",e);return reply({ok:false,error:"Could not read branch scan status: "+String(e?.message||e).slice(0,180)},503)}
  }
 
+
+ if(req.method==="GET"&&path.endsWith("/levels/jobs")){
+  const id=String(url.searchParams.get("id")||"");
+  if(!/^[0-9a-f-]{36}$/i.test(id))return reply({error:"A valid submission job ID is required."},400);
+  try{
+   const {data,error}=await db.from("branch_scan_jobs")
+    .select("id,status,progress_json,error,created_at,updated_at,started_at,finished_at")
+    .eq("id",id).eq("job_type","level_submission").maybeSingle();
+   if(error)throw error;
+   if(!data)return reply({error:"Level submission job was not found."},404);
+   return reply({ok:true,job:{
+    id:data.id,status:data.status,progress:data.progress_json||{},error:data.error||null,
+    createdAt:data.created_at,updatedAt:data.updated_at,startedAt:data.started_at,finishedAt:data.finished_at
+   }});
+  }catch(e){console.error("level submission job status",e);return reply({ok:false,error:"Could not read submission status: "+String(e?.message||e).slice(0,180)},503)}
+ }
+
  if(req.method==="GET"&&path.endsWith("/branch/comments")){
   const id=String(url.searchParams.get("id")||"");
   const page=Math.min(20,Math.max(0,Number(url.searchParams.get("page")||0)||0));
@@ -233,8 +250,74 @@ Deno.serve(async(req)=>{
   }catch(e){console.error("manual pending worksheet",e);return reply({ok:false,error:"Could not build the manual-pending worksheet: "+String(e?.message||e).slice(0,240)},503)}
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+
+ if(path.endsWith("/levels/jobs")){
+  try{
+   const raw=await req.text();
+   if(raw.length>30000)return reply({error:"Submission request is too large."},413);
+   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
+   if(!await publicRateAllowed(req))return reply({error:"Submission start rate limit reached. Wait a minute and try again."},429);
+   if(!Array.isArray(body.items)||!body.items.length||body.items.length>100){
+    return reply({error:"Supply between 1 and 100 level IDs or creator profiles."},400);
+   }
+   const items=[],seen=new Set<string>();
+   for(const input of body.items){
+    if(!input||typeof input!=="object")continue;
+    const kind=String(input.kind||"");
+    if(kind==="level"){
+     const id=String(input.id||"").trim();
+     if(!/^[0-9]{1,12}$/.test(id))continue;
+     if(!seen.has("level:"+id)){seen.add("level:"+id);items.push({kind:"level",id});}
+    }else if(kind==="profileAccount"){
+     const id=String(input.id||"").trim();
+     if(!/^[0-9]{1,12}$/.test(id))continue;
+     if(!seen.has("account:"+id)){seen.add("account:"+id);items.push({kind:"profileAccount",id});}
+    }else if(kind==="profile"){
+     const name=String(input.name||"").trim().slice(0,100);
+     if(!/^[\\p{L}\\p{N}_. -]{1,100}$/u.test(name))continue;
+     const key="profile:"+name.toLowerCase();
+     if(!seen.has(key)){seen.add(key);items.push({kind:"profile",name});}
+    }
+   }
+   if(!items.length)return reply({error:"No valid numeric level IDs or public creator profiles were supplied."},400);
+   const profileCount=items.filter(item=>item.kind==="profile"||item.kind==="profileAccount").length;
+   if(profileCount>20)return reply({error:"A single submission can include at most 20 creator profiles."},400);
+   const now=Date.now();
+   const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
+   const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
+   const {count:recentCount,error:recentError}=await db.from("branch_scan_jobs")
+    .select("id",{count:"exact",head:true}).gte("created_at",now-10*60*1000).contains("state_json",{requesterHash});
+   if(recentError)throw recentError;
+   if((recentCount||0)>=3)return reply({error:"You have started three archive jobs in the last ten minutes. Let one finish before starting another."},429);
+   const {count,error:countError}=await db.from("branch_scan_jobs")
+    .select("id",{count:"exact",head:true}).in("status",["queued","running"]);
+   if(countError)throw countError;
+   if((count||0)>=20)return reply({error:"The server job queue is full. Try again after another job finishes."},429);
+   const state={
+    phase:"discover",requesterHash,inputQueue:items.map(item=>({item,attempts:0})),currentProfile:null,
+    inputsProcessed:0,inputsTotal:items.length,profilesScanned:0,levelsDiscovered:0,warnings:[],
+    summary:{added:0,duplicates:0,alreadyArchived:0,deferred:0,unverified:0}
+   };
+   const progress={
+    phase:"discover",inputsProcessed:0,inputsTotal:items.length,profilesScanned:0,levelsDiscovered:0,
+    queuedInputs:items.length,warnings:[],summary:state.summary,status:"queued",
+    detail:"Saved on the server. A hosted worker will fetch metadata and add eligible levels."
+   };
+   const {data,error}=await db.from("branch_scan_jobs").insert({
+    status:"queued",job_type:"level_submission",requested_profiles:[],requested_items:items,
+    state_json:state,progress_json:progress,created_at:now,updated_at:now,attempts:0
+   }).select("id").single();
+   if(error)throw error;
+   return reply({ok:true,accepted:true,jobId:data.id,status:"queued",message:"Submission saved on the server. You can close this page; a hosted worker will continue processing it."},202);
+  }catch(e){console.error("level submission job create",e);return reply({ok:false,error:"Could not queue level submission: "+String(e?.message||e).slice(0,220)},503)}
+ }
+
  if(path.endsWith("/branch/jobs")){
   try{
+
+   const raw=await req.text();
+   if(raw.length>20000)return reply({error:"Branch scan request is too large."},413);
+   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON body."},400)}
    if(!await publicRateAllowed(req))return reply({error:"Branch scan start rate limit reached. Wait a minute and try again."},429);
    if(!Array.isArray(body.profiles)||!body.profiles.length||body.profiles.length>3){
     return reply({error:"Supply between 1 and 3 public creator profiles."},400);
@@ -281,7 +364,7 @@ Deno.serve(async(req)=>{
     status:"queued",detail:"Saved on the server. A hosted worker will start this scan."
    };
    const {data,error}=await db.from("branch_scan_jobs").insert({
-    status:"queued",requested_profiles:profiles,state_json:state,progress_json:progress,
+    status:"queued",job_type:"branch_scan",requested_profiles:profiles,requested_items:[],state_json:state,progress_json:progress,
     created_at:now,updated_at:now,attempts:0
    }).select("id").single();
    if(error)throw error;
