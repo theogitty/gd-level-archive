@@ -1,0 +1,31 @@
+name: Durable level submission worker
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/level-submission-worker.mjs"
+      - ".github/workflows/level-submission-worker.yml"
+permissions:
+  contents: read
+concurrency:
+  group: gdla-level-submission-worker
+  cancel-in-progress: false
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check worker syntax
+        run: node --check scripts/level-submission-worker.mjs
+      - name: Process one resumable server-side ID/profile submission chunk
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: node scripts/level-submission-worker.mjs
