@@ -39,32 +39,18 @@ function query(values) {
   return new URLSearchParams(values).toString();
 }
 
-async function getOneJob(status, now) {
-  let filter = "job_type=eq.branch_scan&status=eq." + status;
-  if (status === "running") filter += "&lease_until=lt." + now;
-  const rows = await request("branch_scan_jobs?" + filter +
-    "&select=id,status,requested_profiles,state_json,progress_json,attempts,started_at&order=created_at.asc&limit=1");
-  return Array.isArray(rows) && rows.length ? rows[0] : null;
-}
-
 async function claimJob() {
-  const now = Date.now();
-  const job = await getOneJob("queued", now) || await getOneJob("running", now);
-  if (!job) return null;
-  const rows = await request("branch_scan_jobs?id=eq." + encodeURIComponent(job.id) + "&job_type=eq.branch_scan", {
-    method: "PATCH",
-    headers: { "content-type": "application/json", prefer: "return=representation" },
+  const rows = await request("rpc/gdla_claim_archive_job", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      status: "running",
-      started_at: job.started_at || now,
-      updated_at: now,
-      lease_until: now + JOB_LEASE_MS,
-      attempts: Number(job.attempts || 0) + 1,
+      p_job_type: "branch_scan",
+      p_now: Date.now(),
+      p_lease_ms: JOB_LEASE_MS,
     }),
   });
   return Array.isArray(rows) && rows.length ? rows[0] : null;
 }
-
 async function saveJob(job, state, progress, status = "running", error = null) {
   const now = Date.now();
   const patch = {
