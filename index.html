@@ -148,11 +148,25 @@ runServerNowButton.addEventListener("click",async()=>{
   const payload=await response.json();
   if(!response.ok&&!Array.isArray(payload.triggered))throw Error(payload.error||"The server could not start the workers.");
   const messages=[];
-  if(Array.isArray(payload.triggered)&&payload.triggered.length)messages.push("Started: "+payload.triggered.map(item=>item.label).join(", ")+".");
-  if(Array.isArray(payload.skipped)&&payload.skipped.length)messages.push("No queued work for: "+payload.skipped.map(item=>item.label).join(", ")+".");
+  if(Array.isArray(payload.triggered)&&payload.triggered.length){
+   messages.push("Started "+payload.triggered.reduce((sum,item)=>sum+Number(item.workers||0),0)+" worker(s): "+payload.triggered.map(item=>item.label+" ("+item.workers+")").join(", ")+".");
+  }
+  if(Array.isArray(payload.skipped)){
+   for(const item of payload.skipped){
+    if(item.alreadyRunning&&(!item.queued&&!item.expired)){
+     messages.push(item.label+": "+item.alreadyRunning+" worker(s) already running.");
+    }else if(item.queued||item.expired){
+     messages.push(item.label+": "+(item.queued+item.expired)+" job(s) waiting; no free worker slot was available.");
+    }else{
+     messages.push(item.label+": no waiting jobs.");
+    }
+   }
+  }
   if(Array.isArray(payload.errors)&&payload.errors.length)messages.push("Errors: "+payload.errors.join(" | "));
-  runServerNowStatus.textContent=messages.join(" ")||payload.message||"The server did not start a worker.";
-  if(Array.isArray(payload.triggered)&&payload.triggered.length)await refreshLatestServerProcess(true);
+  if(!messages.length||(!payload.triggered?.length))messages.push(payload.message||"No additional worker was started.");
+  if(payload.maxConcurrentWorkers)messages.push("Worker capacity: up to "+payload.maxConcurrentWorkers+" concurrent runners.");
+  runServerNowStatus.textContent=messages.join(" ");
+  await refreshLatestServerProcess(true);
  }catch(error){
   runServerNowStatus.textContent="Could not run the server now: "+String(error?.message||error);
  }finally{
