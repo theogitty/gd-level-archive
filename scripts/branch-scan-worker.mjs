@@ -1,0 +1,566 @@
+// Durable GDLA branch-scan worker.
+// Runs on GitHub-hosted runners. All crawl state is checkpointed in Supabase,
+// so a runner timeout or a closed browser does not lose the scan.
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Missing Supabase worker configuration.");
+
+const BASE = SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/";
+const HEADERS = {
+  apikey: SUPABASE_KEY,
+  ...(SUPABASE_KEY.startsWith("sb_secret_") ? {} : { authorization: "Bearer " + SUPABASE_KEY }),
+  accept: "application/json",
+};
+const JOB_LEASE_MS = 10 * 60 * 1000;
+const CHUNK_BUDGET_MS = 210 * 1000;
+const MAX_PROFILES = 20;
+const MAX_DEPTH = 3;
+const MAX_LEVELS_PER_PROFILE = 20;
+const COMMENT_PAGE_SIZE = 20;
+const MAX_COMMENT_PAGES = 5;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function request(path, options = {}) {
+  const response = await fetch(BASE + path, {
+    ...options,
+    headers: { ...HEADERS, ...(options.headers || {}) },
+    signal: options.signal || AbortSignal.timeout(25000),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error("Supabase REST HTTP " + response.status + ": " + text.slice(0, 350));
+  }
+  if (!text) return [];
+  try { return JSON.parse(text); }
+  catch { throw new Error("Supabase returned invalid JSON."); }
+}
+
+function query(values) {
+  return new URLSearchParams(values).toString();
+}
+
+async function getOneJob(status, now) {
+  let filter = "status=eq." + status;
+  if (status === "running") filter += "&lease_until=lt." + now;
+  const rows = await request("branch_scan_jobs?" + filter +
+    "&select=id,status,requested_profiles,state_json,progress_json,attempts&order=created_at.asc&limit=1");
+  return Array.isArray(rows) && rows.length ? rows[0] : null;
+}
+
+async function claimJob() {
+  const now = Date.now();
+  const job = await getOneJob("queued", now) || await getOneJob("running", now);
+  if (!job) return null;
+  const rows = await request("branch_scan_jobs?id=eq." + encodeURIComponent(job.id), {
+    method: "PATCH",
+    headers: { "content-type": "application/json", prefer: "return=representation" },
+    body: JSON.stringify({
+      status: "running",
+      started_at: job.started_at || now,
+      updated_at: now,
+      lease_until: now + JOB_LEASE_MS,
+      attempts: Number(job.attempts || 0) + 1,
+    }),
+  });
+  return Array.isArray(rows) && rows.length ? rows[0] : null;
+}
+
+async function saveJob(job, state, progress, status = "running", error = null) {
+  const now = Date.now();
+  const patch = {
+    state_json: state,
+    progress_json: progress,
+    status,
+    error,
+    updated_at: now,
+    lease_until: status === "running" ? now + JOB_LEASE_MS : null,
+    ...(status === "completed" || status === "failed" || status === "cancelled" ? { finished_at: now } : {}),
+  };
+  await request("branch_scan_jobs?id=eq." + encodeURIComponent(job.id), {
+    method: "PATCH",
+    headers: { "content-type": "application/json", prefer: "return=minimal" },
+    body: JSON.stringify(patch),
+  });
+}
+
+async function gdb(path) {
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch("https://gdbrowser.com/api" + path, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await response.text();
+      if (!response.ok) throw new Error("GDBrowser HTTP " + response.status + ": " + text.slice(0, 180));
+      const data = JSON.parse(text);
+      if (!data || data.error || data === -1 || data === "-1") throw new Error("GDBrowser returned no profile data.");
+      return data;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 2) await pause(500 * (attempt + 1));
+    }
+  }
+  throw lastError || new Error("GDBrowser is unavailable.");
+}
+
+function asArray(data) {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.levels)) return data.levels;
+  if (Array.isArray(data?.data)) return data.data;
+  if (Array.isArray(data?.results)) return data.results;
+  return [];
+}
+
+function normalizeLevel(item, profile) {
+  if (!item || typeof item !== "object") return null;
+  const id = String(item.id ?? item.levelID ?? "");
+  const likes = Number(item.likes || 0);
+  if (!/^[0-9]{1,12}$/.test(id) || !Number.isFinite(likes)) return null;
+  return {
+    id,
+    name: String(item.name || item.title || "").slice(0, 500),
+    title: String(item.name || item.title || "").slice(0, 500),
+    likes: item.disliked ? -Math.abs(likes) : likes,
+    author: String(item.author || item.creator || profile.name || "").slice(0, 200),
+    description: String(item.description || "").slice(0, 4000),
+    playerID: String(item.playerID || profile.playerID || "").slice(0, 32),
+    accountID: String(item.accountID || profile.accountID || "").slice(0, 32),
+    difficulty: String(item.difficultyFace || item.difficulty || "").slice(0, 40),
+    length: String(item.length || "").slice(0, 20),
+    stars: Number(item.stars || 0),
+    gameVersion: String(item.gameVersion || ""),
+    downloads: Number(item.downloads || 0),
+    version: Number(item.version || 1),
+    officialSong: Number(item.officialSong || 0),
+    customSong: String(item.customSong || "0"),
+    twoPlayer: Boolean(item.twoPlayer),
+    auto: String(item.difficultyFace || "").toLowerCase() === "auto",
+    verifiedCoins: Boolean(item.verifiedCoins),
+    starsRequested: Number(item.starsRequested || 0),
+    epicValue: Number(item.epicValue || 0),
+    demonType: Number(item.demonType || 0),
+    objects: Number(item.objects || 0),
+    timestamp: Number(item.timestamp || 0),
+    uploadDate: String(item.uploadDate || item.uploaded || item.date || item.createdAt || ""),
+    submissionMethod: "branch-comment",
+  };
+}
+
+async function resolveProfile(item) {
+  const identifier = item.kind === "profileAccount" ? item.id : item.name;
+  const data = await gdb("/profile/" + encodeURIComponent(identifier));
+  const playerID = String(data.playerID || data.playerId || data.id || "");
+  if (!/^[0-9]{1,12}$/.test(playerID)) throw new Error("Could not resolve profile " + identifier + ".");
+  return {
+    playerID,
+    name: String(data.username || data.name || data.author || identifier).slice(0, 100),
+    accountID: String(data.accountID || data.accountId || "").slice(0, 32),
+  };
+}
+
+async function fetchProfileLevels(item) {
+  const profile = await resolveProfile(item);
+  const levels = new Map();
+  for (let page = 0; page < Math.ceil(MAX_LEVELS_PER_PROFILE / 10); page++) {
+    const data = await gdb("/search/" + encodeURIComponent(profile.playerID) +
+      "?user=1&count=500&page=" + page);
+    const rows = asArray(data).map((entry) => normalizeLevel(entry, profile)).filter(Boolean);
+    if (!rows.length) break;
+    for (const level of rows) {
+      if (!levels.has(level.id)) levels.set(level.id, level);
+      if (levels.size >= MAX_LEVELS_PER_PROFILE) break;
+    }
+    if (rows.length < 10 || levels.size >= MAX_LEVELS_PER_PROFILE) break;
+    await pause(800);
+  }
+  return { profile, levels: [...levels.values()] };
+}
+
+// getGJComments21 returns records separated by pipes. Each comment record
+// contains key 3 (player ID), key 6 (message ID followed by username),
+// and key 16 (account ID). See boomlings.dev comment response examples.
+function parseCommenters(text) {
+  const records = String(text || "").split("|").filter((record) => record && !record.startsWith("#"));
+  const commenters = [];
+  for (const record of records) {
+    const parts = record.split("~");
+    let playerID = "", username = "", accountID = "";
+    for (let index = 0; index < parts.length - 1; index++) {
+      const key = parts[index];
+      if (key === "3") playerID = String(parts[index + 1] || "");
+      if (key === "6") username = String(parts[index + 2] || "").trim();
+      if (key === "16") accountID = String(parts[index + 1] || "").split("#", 1)[0];
+    }
+    if (username || /^[0-9]{1,12}$/.test(accountID)) {
+      commenters.push({ username: username.slice(0, 100), playerID, accountID });
+    }
+  }
+  return { records, commenters };
+}
+
+async function fetchCommentPage(levelID, page) {
+  const body = new URLSearchParams({
+    levelID,
+    page: String(page),
+    count: String(COMMENT_PAGE_SIZE),
+    total: "0",
+    mode: "0",
+    secret: "Wmfd2893gb7",
+    gameVersion: "22",
+    binaryVersion: "51",
+  });
+  const response = await fetch("https://www.boomlings.com/database/getGJComments21.php", {
+    method: "POST",
+    headers: { "user-agent": "", "content-type": "application/x-www-form-urlencoded" },
+    body,
+    signal: AbortSignal.timeout(20000),
+  });
+  const text = await response.text();
+  if (!response.ok || !text || text.trim() === "-1") {
+    throw new Error("Public comments unavailable for level " + levelID + " (HTTP " + response.status + ").");
+  }
+  const parsed = parseCommenters(text);
+  return {
+    commenters: parsed.commenters,
+    hasMore: parsed.records.length >= COMMENT_PAGE_SIZE,
+    returned: parsed.records.length,
+  };
+}
+
+function emptyState(profiles) {
+  const profileQueue = [];
+  const queuedProfileKeys = {};
+  for (const item of profiles) {
+    const key = String(item.name || item.id || "").toLowerCase();
+    if (key && !queuedProfileKeys[key]) {
+      queuedProfileKeys[key] = true;
+      profileQueue.push({ item, depth: 0, attempts: 0 });
+    }
+  }
+  return {
+    phase: "discover",
+    profileQueue,
+    queuedProfileKeys,
+    processedProfileKeys: {},
+    scannedPlayerIDs: {},
+    commentQueue: [],
+    queuedCommentPages: {},
+    levelsById: {},
+    profilesScanned: 0,
+    levelsDiscovered: 0,
+    commentsScanned: 0,
+    warnings: [],
+    reconcileOffset: 0,
+    summary: { added: 0, duplicates: 0, alreadyArchived: 0, deferred: 0, unverified: 0 },
+  };
+}
+
+function addWarning(state, message) {
+  if (state.warnings.length < 30) state.warnings.push(String(message).slice(0, 220));
+}
+
+function addProfileTask(state, item, depth) {
+  if (depth > MAX_DEPTH) return;
+  const key = String(item.name || item.id || "").trim().toLowerCase();
+  if (!key || state.queuedProfileKeys[key] || state.profileQueue.length + state.profilesScanned >= MAX_PROFILES) return;
+  state.queuedProfileKeys[key] = true;
+  state.profileQueue.push({ item, depth, attempts: 0 });
+}
+
+function addCommentTask(state, id, depth) {
+  const key = String(id) + ":0";
+  if (state.queuedCommentPages[key]) return;
+  state.queuedCommentPages[key] = true;
+  state.commentQueue.push({ id: String(id), depth, page: 0, attempts: 0 });
+}
+
+function progressFor(state, status, detail = "") {
+  return {
+    phase: state.phase,
+    profilesScanned: state.profilesScanned,
+    levelsDiscovered: Object.keys(state.levelsById).length,
+    commentsScanned: state.commentsScanned,
+    queuedProfiles: state.profileQueue.length,
+    queuedCommentPages: state.commentQueue.length,
+    warnings: state.warnings.slice(0, 10),
+    summary: state.summary,
+    status,
+    detail: String(detail).slice(0, 180),
+  };
+}
+
+async function archiveMetadata(id) {
+  const identifier = "gd-level-archive-" + id;
+  const response = await fetch("https://archive.org/metadata/" + encodeURIComponent(identifier), {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(18000),
+  });
+  if (response.status === 404) return { verified: true, archived: false, identifier };
+  if (!response.ok) return { verified: false, archived: false, identifier, error: "Internet Archive HTTP " + response.status };
+  const data = await response.json();
+  if (data?.is_dark === true || Number(data?.is_dark) === 1) {
+    return { verified: false, archived: false, identifier, error: "Internet Archive item is dark/restricted" };
+  }
+  if (!Array.isArray(data?.files)) return { verified: false, archived: false, identifier, error: "Archive metadata did not include a file list" };
+  const suffix = "-" + id + ".gdlvl";
+  const archived = data.files.some((file) =>
+    typeof file?.name === "string" && (file.name.endsWith(suffix) || file.name === id + ".gdlvl"));
+  return { verified: true, archived, identifier };
+}
+
+async function existingLevelRows(ids) {
+  if (!ids.length) return [];
+  const params = query({
+    select: "level_id,status",
+    level_id: "in.(" + ids.join(",") + ")",
+  });
+  return await request("levels?" + params);
+}
+
+async function countPending() {
+  const response = await fetch(BASE + "levels?select=level_id&status=eq.pending&limit=1", {
+    method: "HEAD",
+    headers: { ...HEADERS, prefer: "count=exact" },
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error("Could not count pending archive rows (HTTP " + response.status + ").");
+  const range = response.headers.get("content-range") || "";
+  const match = range.match(/\/(\d+)$/);
+  if (!match) throw new Error("Supabase did not return a verifiable pending-row count.");
+  return Number(match[1]);
+}
+
+async function reconcileBatch(job, state, entries, deadline) {
+  const ids = entries.map((level) => level.id);
+  const [existingRows, archiveResults] = await Promise.all([
+    existingLevelRows(ids),
+    Promise.all(entries.map((level) => archiveMetadata(level.id))),
+  ]);
+  const existing = new Map(existingRows.map((row) => [String(row.level_id), row]));
+  const insertRows = [];
+  const markUploaded = [];
+  for (let index = 0; index < entries.length; index++) {
+    const level = entries[index];
+    const archive = archiveResults[index];
+    const prior = existing.get(level.id);
+    if (!archive.verified) {
+      state.summary.unverified++;
+      addWarning(state, "Could not verify Internet Archive status for level " + level.id + ": " + archive.error);
+      continue;
+    }
+    if (archive.archived) {
+      state.summary.alreadyArchived++;
+      if (prior?.status === "pending") markUploaded.push({ id: level.id, identifier: archive.identifier });
+      continue;
+    }
+    if (prior) {
+      state.summary.duplicates++;
+      continue;
+    }
+    insertRows.push({
+      level_id: level.id,
+      source_url: "https://gdbrowser.com/" + level.id,
+      status: "pending",
+      submitted_at: Date.now(),
+      title: level.name || level.title || null,
+      likes: Math.trunc(Number(level.likes || 0)),
+      metadata_json: {
+        name: level.name || level.title || "",
+        author: level.author || "",
+        description: level.description || "",
+        playerID: level.playerID || "",
+        accountID: level.accountID || "",
+        difficulty: level.difficulty || "",
+        length: level.length || "",
+        stars: Number(level.stars || 0),
+        gameVersion: String(level.gameVersion || ""),
+        downloads: Number(level.downloads || 0),
+        version: Number(level.version || 1),
+        officialSong: Number(level.officialSong || 0),
+        customSong: String(level.customSong || "0"),
+        twoPlayer: Boolean(level.twoPlayer),
+        auto: Boolean(level.auto),
+        verifiedCoins: Boolean(level.verifiedCoins),
+        starsRequested: Number(level.starsRequested || 0),
+        epicValue: Number(level.epicValue || 0),
+        demonType: Number(level.demonType || 0),
+        objects: Number(level.objects || 0),
+        timestamp: Number(level.timestamp || 0),
+        uploadDate: String(level.uploadDate || ""),
+        submissionMethod: "branch-comment",
+        branchJobId: job.id,
+      },
+    });
+  }
+
+  for (const item of markUploaded) {
+    const now = Date.now();
+    const params = query({ level_id: "eq." + item.id, status: "eq.pending" });
+    await request("levels?" + params, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", prefer: "return=minimal" },
+      body: JSON.stringify({
+        status: "uploaded",
+        archive_identifier: item.identifier,
+        archive_url: "https://archive.org/details/" + item.identifier,
+        archived_at: now,
+        last_checked_at: now,
+        last_error: null,
+      }),
+    });
+  }
+
+  if (insertRows.length) {
+    const currentPending = await countPending();
+    const available = Math.max(0, 10000 - currentPending);
+    const batch = insertRows.slice(0, available);
+    state.summary.deferred += insertRows.length - batch.length;
+    if (batch.length) {
+      const params = query({ on_conflict: "level_id" });
+      const inserted = await request("levels?" + params, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          prefer: "resolution=ignore-duplicates,return=representation",
+        },
+        body: JSON.stringify(batch),
+      });
+      state.summary.added += Array.isArray(inserted) ? inserted.length : 0;
+      state.summary.duplicates += batch.length - (Array.isArray(inserted) ? inserted.length : 0);
+    }
+  }
+  state.reconcileOffset += entries.length;
+  return state;
+}
+
+async function processJob(job) {
+  const state = job.state_json && typeof job.state_json === "object"
+    ? job.state_json : emptyState(job.requested_profiles || []);
+  const deadline = Date.now() + CHUNK_BUDGET_MS;
+  let detail = "Resuming saved branch scan.";
+  let operations = 0;
+
+  while (Date.now() < deadline) {
+    if (state.phase === "discover" && state.profileQueue.length) {
+      const task = state.profileQueue[0];
+      try {
+        const result = await fetchProfileLevels(task.item);
+        const playerKey = String(result.profile.playerID);
+        state.profileQueue.shift();
+        if (!state.scannedPlayerIDs[playerKey]) {
+          state.scannedPlayerIDs[playerKey] = true;
+          state.profilesScanned++;
+          for (const level of result.levels) {
+            if (!state.levelsById[level.id]) {
+              state.levelsById[level.id] = level;
+              state.levelsDiscovered++;
+            }
+            addCommentTask(state, level.id, task.depth);
+          }
+        }
+        state.processedProfileKeys[String(task.item.name || task.item.id || "").toLowerCase()] = true;
+        detail = "Read public levels for " + result.profile.name + ".";
+      } catch (error) {
+        state.profileQueue.shift();
+        if (task.attempts < 2) state.profileQueue.push({ ...task, attempts: task.attempts + 1 });
+        else addWarning(state, "Profile lookup failed for " + String(task.item.name || task.item.id) + ": " + String(error?.message || error));
+        detail = "Retried a profile lookup after an upstream error.";
+      }
+      await saveJob(job, state, progressFor(state, "running", detail));
+      operations++;
+      continue;
+    }
+
+    if (state.phase === "discover" && state.commentQueue.length) {
+      const task = state.commentQueue[0];
+      try {
+        const page = await fetchCommentPage(task.id, task.page);
+        state.commentQueue.shift();
+        state.commentsScanned += page.commenters.length;
+        if (task.depth < MAX_DEPTH) {
+          for (const commenter of page.commenters) {
+            if (commenter.username) addProfileTask(state, { kind: "profile", name: commenter.username }, task.depth + 1);
+            else if (/^[0-9]{1,12}$/.test(commenter.accountID)) {
+              addProfileTask(state, { kind: "profileAccount", id: commenter.accountID }, task.depth + 1);
+            }
+          }
+        }
+        if (page.hasMore && task.page + 1 < MAX_COMMENT_PAGES) {
+          const key = task.id + ":" + (task.page + 1);
+          if (!state.queuedCommentPages[key]) {
+            state.queuedCommentPages[key] = true;
+            state.commentQueue.push({ id: task.id, depth: task.depth, page: task.page + 1, attempts: 0 });
+          }
+        }
+        detail = "Read comments page " + (task.page + 1) + " for level " + task.id + ".";
+      } catch (error) {
+        state.commentQueue.shift();
+        if (task.attempts < 2) state.commentQueue.push({ ...task, attempts: task.attempts + 1 });
+        else addWarning(state, "Comments unavailable for level " + task.id + ": " + String(error?.message || error));
+        detail = "Retried a comment page after an upstream error.";
+      }
+      await saveJob(job, state, progressFor(state, "running", detail));
+      operations++;
+      await pause(1000);
+      continue;
+    }
+
+    if (state.phase === "discover") {
+      state.phase = "reconcile";
+      await saveJob(job, state, progressFor(state, "running", "Public discovery complete; checking archive duplicates."));
+      continue;
+    }
+
+    if (state.phase === "reconcile") {
+      const allLevels = Object.values(state.levelsById);
+      if (state.reconcileOffset >= allLevels.length) {
+        if (allLevels.length === 0) {
+          await saveJob(job, state, progressFor(state, "failed", "No public levels could be discovered."), "failed",
+            state.warnings.slice(0, 5).join(" | ") || "No public levels could be discovered.");
+        } else {
+          await saveJob(job, state, progressFor(state, "completed", "Branch scan completed."), "completed");
+        }
+        return;
+      }
+      const batch = allLevels.slice(state.reconcileOffset, state.reconcileOffset + 12);
+      try {
+        await reconcileBatch(job, state, batch, deadline);
+        detail = "Checked " + Math.min(state.reconcileOffset, allLevels.length) + " of " + allLevels.length + " discovered levels against Supabase and the Internet Archive.";
+      } catch (error) {
+        addWarning(state, "Archive duplicate check batch failed: " + String(error?.message || error));
+        // Do not advance the cursor when the DB/Archive check cannot be trusted.
+        await saveJob(job, state, progressFor(state, "running", "Retrying archive duplicate checks."));
+        await pause(3000);
+        continue;
+      }
+      await saveJob(job, state, progressFor(state, "running", detail));
+      operations++;
+      continue;
+    }
+
+    throw new Error("Unknown branch scan phase: " + String(state.phase));
+  }
+
+  await saveJob(job, state, progressFor(state, "queued", "Checkpoint saved. The next hosted worker will resume this scan."), "queued");
+  console.log("Checkpointed branch job " + job.id + " after " + operations + " operations.");
+}
+
+async function main() {
+  const job = await claimJob();
+  if (!job) {
+    console.log("No queued or expired branch scan jobs.");
+    return;
+  }
+  console.log("Claimed durable branch scan job " + job.id + ".");
+  try {
+    await processJob(job);
+  } catch (error) {
+    const state = job.state_json && typeof job.state_json === "object" ? job.state_json : emptyState(job.requested_profiles || []);
+    addWarning(state, String(error?.message || error));
+    await saveJob(job, state, progressFor(state, "queued", "Worker error; checkpoint retained for retry."), "queued",
+      String(error?.message || error).slice(0, 400));
+    console.error("Branch worker error; job remains resumable:", error);
+  }
+}
+await main();
