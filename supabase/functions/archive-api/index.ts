@@ -114,6 +114,22 @@ Deno.serve(async(req)=>{
   }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String(e?.message||e).slice(0,200)},502)}
  }
 
+ if(req.method==="GET"&&path.endsWith("/branch/jobs")){
+  const id=String(url.searchParams.get("id")||"");
+  if(!/^[0-9a-f-]{36}$/i.test(id))return reply({error:"A valid branch job ID is required."},400);
+  try{
+   const {data,error}=await db.from("branch_scan_jobs")
+    .select("id,status,progress_json,error,created_at,updated_at,started_at,finished_at")
+    .eq("id",id).maybeSingle();
+   if(error)throw error;
+   if(!data)return reply({error:"Branch scan job was not found."},404);
+   return reply({ok:true,job:{
+    id:data.id,status:data.status,progress:data.progress_json||{},error:data.error||null,
+    createdAt:data.created_at,updatedAt:data.updated_at,startedAt:data.started_at,finishedAt:data.finished_at
+   }});
+  }catch(e){console.error("branch job status",e);return reply({ok:false,error:"Could not read branch scan status: "+String(e?.message||e).slice(0,180)},503)}
+ }
+
  if(req.method==="GET"&&path.endsWith("/branch/comments")){
   const id=String(url.searchParams.get("id")||"");
   const page=Math.min(20,Math.max(0,Number(url.searchParams.get("page")||0)||0));
@@ -128,12 +144,15 @@ Deno.serve(async(req)=>{
    const commenters=[];
    for(const record of records){
     const parts=record.split("~");
-    const value=(key:string)=>{const index=parts.indexOf(key);return index>=0?String(parts[index+1]||""):""};
-    const usernameIndex=parts.indexOf("6");
-    const username=usernameIndex>=0?String(parts[usernameIndex+2]||""):"";
-    const playerID=value("3");
-    const accountID=value("16").split("#",1)[0];
-    if(username||/^[0-9]+$/.test(playerID))commenters.push({username,playerID,accountID});
+    let username="",playerID="",accountID="";
+    for(let index=0;index<parts.length-1;index++){
+     const key=parts[index];
+     if(key==="3")playerID=String(parts[index+1]||"");
+     // Key 6 contains "messageID:1"; the following field is the username.
+     if(key==="6")username=String(parts[index+2]||"").trim();
+     if(key==="16")accountID=String(parts[index+1]||"").split("#",1)[0];
+    }
+    if(username||/^[0-9]{1,12}$/.test(accountID))commenters.push({username,playerID,accountID});
    }
    return reply({ok:true,levelID:id,page,commenters,returned:records.length,hasMore:records.length===20,source:"Boomlings"});
   }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,180)},502)}
@@ -214,6 +233,54 @@ Deno.serve(async(req)=>{
   }catch(e){console.error("manual pending worksheet",e);return reply({ok:false,error:"Could not build the manual-pending worksheet: "+String(e?.message||e).slice(0,240)},503)}
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+ if(path.endsWith("/branch/jobs")){
+  try{
+   if(!await publicRateAllowed(req))return reply({error:"Branch scan start rate limit reached. Wait a minute and try again."},429);
+   if(!Array.isArray(body.profiles)||!body.profiles.length||body.profiles.length>3){
+    return reply({error:"Supply between 1 and 3 public creator profiles."},400);
+   }
+   const profiles=[],seen=new Set<string>();
+   for(const input of body.profiles){
+    if(!input||typeof input!=="object")continue;
+    const kind=input.kind==="profileAccount"?"profileAccount":"profile";
+    const value=String(kind==="profileAccount"?input.id:input.name||"").trim().slice(0,100);
+    if(!value||!/^[\p{L}\p{N}_. -]{1,100}$/u.test(value))continue;
+    const key=kind+":"+value.toLowerCase();
+    if(seen.has(key))continue;
+    seen.add(key);
+    profiles.push(kind==="profileAccount"?{kind,id:value}:{kind,name:value});
+   }
+   if(!profiles.length)return reply({error:"No valid public creator profiles were supplied."},400);
+   const {count,error:countError}=await db.from("branch_scan_jobs")
+    .select("id",{count:"exact",head:true}).in("status",["queued","running"]);
+   if(countError)throw countError;
+   if((count||0)>=20)return reply({error:"The server branch-scan queue is full. Try again after another scan finishes."},429);
+   const now=Date.now(),profileQueue=[],queuedProfileKeys:any={};
+   for(const item of profiles){
+    const key=String(item.name||item.id).toLowerCase();
+    if(queuedProfileKeys[key])continue;
+    queuedProfileKeys[key]=true;
+    profileQueue.push({item,depth:0,attempts:0});
+   }
+   const state={
+    phase:"discover",profileQueue,queuedProfileKeys,processedProfileKeys:{},scannedPlayerIDs:{},
+    commentQueue:[],queuedCommentPages:{},levelsById:{},profilesScanned:0,levelsDiscovered:0,
+    commentsScanned:0,warnings:[],reconcileOffset:0,
+    summary:{added:0,duplicates:0,alreadyArchived:0,deferred:0,unverified:0}
+   };
+   const progress={
+    phase:"discover",profilesScanned:0,levelsDiscovered:0,commentsScanned:0,
+    queuedProfiles:profileQueue.length,queuedCommentPages:0,warnings:[],summary:state.summary,
+    status:"queued",detail:"Saved on the server. A hosted worker will start this scan."
+   };
+   const {data,error}=await db.from("branch_scan_jobs").insert({
+    status:"queued",requested_profiles:profiles,state_json:state,progress_json:progress,
+    created_at:now,updated_at:now,attempts:0
+   }).select("id").single();
+   if(error)throw error;
+   return reply({ok:true,accepted:true,jobId:data.id,status:"queued",message:"Branch scan saved. It will continue on the hosted worker even after this page is closed."},202);
+  }catch(e){console.error("branch job create",e);return reply({ok:false,error:"Could not queue branch scan: "+String(e?.message||e).slice(0,220)},503)}
+ }
  if(path.endsWith("/force-upload")){
   if(req.method!=="POST")return reply({error:"Method not allowed."},405);
   const adminSecret=Deno.env.get("MANUAL_UPLOAD_SECRET");
