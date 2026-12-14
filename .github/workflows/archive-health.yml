@@ -257,4 +257,29 @@ jobs:
             "; discovered=" + Number(progress.levelsDiscovered || 0) +
             "; added=" + Number(progress.summary?.added || 0) + ".");
           NODE
+      - name: Inspect DORABAE retry warnings once
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, 'Inspect DORABAE retry warnings once')
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const base = process.env.SUPABASE_URL.replace(/\/+$/, "") + "/functions/v1/archive-api";
+          const response = await fetch(base + "/levels/jobs?id=2e014a81-8878-46c9-bfd9-c8806cb0e985", {
+            headers: { apikey: process.env.SUPABASE_SECRET_KEY, accept: "application/json" },
+            signal: AbortSignal.timeout(20000)
+          });
+          const payload = await response.json();
+          if (!response.ok || !payload.ok || !payload.job) {
+            throw new Error("Could not inspect DORABAE job: " + JSON.stringify(payload));
+          }
+          const job = payload.job;
+          const progress = job.progress || {};
+          console.log("DORABAE final job status=" + job.status +
+            "; levels=" + Number(progress.levelsDiscovered || 0) +
+            "; summary=" + JSON.stringify(progress.summary || {}) +
+            "; error=" + String(job.error || "none"));
+          console.log("DORABAE warnings: " + JSON.stringify(progress.warnings || []));
+          NODE
 # Trigger a fresh post-import Supabase health check.
