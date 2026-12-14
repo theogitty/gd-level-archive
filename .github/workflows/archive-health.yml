@@ -45,6 +45,40 @@ jobs:
               console.log("Archive API healthy; pending=" + x.pending + ", uploaded=" + x.uploaded);
             });
           '
+      - name: Verify creator-account profile fallback with a known public profile
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          async function get(path) {
+            const response = await fetch("https://gdbrowser.com/api" + path, {
+              headers: { accept: "application/json" },
+              signal: AbortSignal.timeout(20000)
+            });
+            const text = await response.text();
+            if (!response.ok) throw new Error("GDBrowser HTTP " + response.status + ": " + text.slice(0, 160));
+            const data = JSON.parse(text);
+            if (data === -1 || data === "-1" || data?.error) throw new Error("GDBrowser returned no data: " + text.slice(0, 160));
+            return data;
+          }
+          const profile = await get("/profile/DORABAE");
+          const playerID = String(profile.playerID || profile.playerId || profile.id || "");
+          const accountID = String(profile.accountID || profile.accountId || "");
+          if (!/^\d{1,12}$/.test(playerID) || !/^\d{1,12}$/.test(accountID)) {
+            throw new Error("DORABAE profile did not return valid player and account IDs.");
+          }
+          const player = await get("/search/" + encodeURIComponent(playerID) + "?user=1&count=500&page=0");
+          let levels = Array.isArray(player) ? player : Array.isArray(player?.levels) ? player.levels : [];
+          let source = "player ID";
+          if (!levels.length) {
+            const creators = await get("/search/*?creators=" + encodeURIComponent(accountID) + "&count=500&page=0");
+            levels = Array.isArray(creators) ? creators : Array.isArray(creators?.levels) ? creators.levels : [];
+            source = "creator account ID";
+          }
+          const valid = levels.filter(level => /^\d{1,12}$/.test(String(level?.id ?? level?.levelID ?? "")));
+          if (!valid.length) throw new Error("Neither public search returned any valid levels for DORABAE.");
+          console.log("DORABAE profile discovery healthy; source=" + source + ", levels=" + valid.length +
+            ", playerID=" + playerID + ", accountID=" + accountID + ".");
+          NODE
       - name: Verify public level-comment lookup and fallback response shape
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
