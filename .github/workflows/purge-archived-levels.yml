@@ -21,6 +21,6 @@ jobs:
         run: node --check scripts/purge-archived-levels.mjs
       - name: Purge rows archived at least six hours ago
         env:
-          SUPABASE_URL: \${{ secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: \${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: node scripts/purge-archived-levels.mjs
