@@ -223,6 +223,98 @@ form.addEventListener("submit",async e=>{
  }catch(err){status.textContent=err.message||String(err)}
  finally{button.disabled=false}
 });
+
+branchButton.addEventListener("click",async()=>{
+ if(!lastBranchProfiles.length){branchStatus.textContent="Add a creator profile link first.";return}
+ branchButton.disabled=true;
+ const MAX_PROFILES=20,MAX_DEPTH=3,MAX_LEVELS_PER_PROFILE=20;
+ const queue=lastBranchProfiles.map(item=>({item,depth:0}));
+ const queuedHandles=new Set(lastBranchProfiles.map(item=>String(item.name||item.id||"").toLowerCase()));
+ const scannedCreators=new Set(),discoveredLevels=new Map(),warnings=[];
+ let scannedLevels=0,scannedComments=0,scannedProfiles=0;
+ try{
+  while(queue.length&&scannedProfiles<MAX_PROFILES){
+   const current=queue.shift();
+   let result;
+   try{
+    branchStatus.textContent="Branch scan: reading creator "+(scannedProfiles+1)+" of "+MAX_PROFILES+", depth "+current.depth+"…";
+    result=await fetchProfileLevels(current.item,MAX_LEVELS_PER_PROFILE,branchStatus);
+   }catch(error){if(warnings.length<12)warnings.push(String(error?.message||error));continue}
+   const creatorKey=String(result.profile.playerID||result.profile.name).toLowerCase();
+   if(scannedCreators.has(creatorKey))continue;
+   scannedCreators.add(creatorKey);scannedProfiles++;
+   for(const level of result.levels){
+    if(!discoveredLevels.has(String(level.id)))discoveredLevels.set(String(level.id),{...level,submissionMethod:"branch-comment"});
+    scannedLevels++;
+    try{
+     const response=await fetch(API+"/branch/comments?id="+encodeURIComponent(level.id),{cache:"no-store"});
+     const payload=await response.json();
+     if(!response.ok||!payload.ok)throw Error(payload.error||"Comment lookup failed for level "+level.id+".");
+     const commenters=Array.isArray(payload.commenters)?payload.commenters:[];
+     scannedComments+=commenters.length;
+     if(current.depth<MAX_DEPTH){
+      for(const commenter of commenters){
+       const handle=String(commenter.username||"").trim();
+       const accountID=String(commenter.accountID||"");
+       if(!handle&&!/^[0-9]{1,12}$/.test(accountID))continue;
+       const key=(handle||accountID).toLowerCase();
+       if(queuedHandles.has(key)||scannedCreators.size+queue.length>=MAX_PROFILES)continue;
+       queuedHandles.add(key);
+       queue.push({item:handle?{kind:"profile",name:handle}:{kind:"profileAccount",id:accountID},depth:current.depth+1});
+      }
+     }
+    }catch(error){if(warnings.length<12)warnings.push("Level "+level.id+": "+String(error?.message||error))}
+    await pause(180);
+   }
+   if(result.warning&&warnings.length<12)warnings.push(result.profile.name+": "+result.warning);
+   await pause(300);
+  }
+  if(queue.length&&scannedProfiles>=MAX_PROFILES)warnings.push("Stopped at the safety limit of "+MAX_PROFILES+" creator profiles.");
+  const levels=[...discoveredLevels.values()];
+  if(!levels.length)throw Error("No uploaded levels were found in the profiles that could be read.");
+  branchStatus.textContent="Checking "+levels.length+" discovered levels against Supabase and Internet Archive…";
+  const known=await checkKnown(levels.map(level=>level.id));
+  const fresh=levels.filter(level=>!known.has(String(level.id)));
+  let saved=0,duplicates=levels.length-fresh.length,deferred=0;
+  for(let i=0;i<fresh.length;i+=100){
+   branchStatus.textContent="Adding branch discoveries "+(i+1)+"–"+Math.min(i+100,fresh.length)+" of "+fresh.length+"…";
+   const batch=fresh.slice(i,i+100).map(level=>({...level,submissionMethod:"branch-comment"}));
+   const response=await fetch(API+"/levels",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({levels:batch})});
+   const data=await response.json();if(!response.ok)throw Error(data.error||"Branch discoveries could not be added.");
+   saved+=Number(data.saved||0);duplicates+=Number(data.duplicates||0);deferred+=Number(data.deferred||0);
+   if(i+100<fresh.length)await pause(250);
+  }
+  branchStatus.textContent="Branch scan complete: "+scannedProfiles+" creator profiles, "+scannedLevels+" profile-level entries, "+scannedComments+" public comments; "+saved+" new levels added; "+duplicates+" already in Supabase or Internet Archive; "+deferred+" deferred because the queue is full."+(warnings.length?" Warnings: "+warnings.slice(0,5).join(" | "):"")+" Private friend lists were not accessed.";
+ }catch(error){branchStatus.textContent="Branch scan stopped: "+String(error?.message||error)+". Any saved levels remain safe; retry to continue."}
+ finally{branchButton.disabled=!lastBranchProfiles.length}
+});
+
+const archiveSearchInput=document.getElementById("archiveSearchInput"),archiveSearchButton=document.getElementById("archiveSearchButton"),archiveSearchStatus=document.getElementById("archiveSearchStatus"),archiveSearchResults=document.getElementById("archiveSearchResults");
+async function searchArchivedLevels(){
+ const query=archiveSearchInput.value.trim();
+ if(query.length<2){archiveSearchStatus.textContent="Enter at least two characters.";return}
+ archiveSearchButton.disabled=true;archiveSearchStatus.textContent="Searching the Internet Archive profile…";archiveSearchResults.replaceChildren();
+ try{
+  const response=await fetch(API+"/archive/search?q="+encodeURIComponent(query),{cache:"no-store"});
+  const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||"Archive search failed.");
+  archiveSearchStatus.textContent=data.total+" result(s) found on the Internet Archive.";
+  if(!data.items.length){archiveSearchResults.textContent="No matching archived levels were found.";return}
+  for(const item of data.items){
+   const row=document.createElement("div");row.className="archive-result";
+   const detail=document.createElement("div");
+   const title=document.createElement("strong");title.textContent=item.title||item.identifier;
+   const meta=document.createElement("div");meta.className="archive-result-meta";
+   meta.textContent=(item.description||"").slice(0,240)+(item.creator?" · Archive creator: "+item.creator:"")+(item.date?" · "+item.date:"");
+   detail.append(title,meta);
+   const link=document.createElement("a");link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Open item";
+   row.append(detail,link);archiveSearchResults.append(row);
+  }
+ }catch(error){archiveSearchStatus.textContent=String(error?.message||error)}
+ finally{archiveSearchButton.disabled=false}
+}
+archiveSearchButton.addEventListener("click",searchArchivedLevels);
+archiveSearchInput.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();searchArchivedLevels()}});
+
 const gdexFiles=document.getElementById("gdexFiles"),gdexButton=document.getElementById("importGdex"),gdexStatus=document.getElementById("gdexStatus");
 function plistPairs(dict){
  const out={};if(!dict)return out;const nodes=[...dict.children];
