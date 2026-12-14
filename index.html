@@ -87,7 +87,7 @@ fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
 const branchButton=document.getElementById("branchScan"),branchStatus=document.getElementById("branchStatus");
 const lastServerProcessButton=document.getElementById("viewLastServerProcess"),lastServerProcessStatus=document.getElementById("lastServerProcessStatus");
-let lastBranchProfiles=[],activeBranchJobId=null,branchPollTimer=null,submissionPollTimer=null;
+let lastBranchProfiles=[],activeBranchJobId=null,branchPollTimer=null,submissionPollTimer=null,latestServerProcessTimer=null;
 
 function formatLatestServerProcess(job){
  const p=job.progress||{},summary=p.summary||{};
@@ -113,9 +113,11 @@ function formatLatestServerProcess(job){
  if(job.status==="queued"||job.status==="running")lines.push("This job continues on the server when the page is closed.");
  return lines.join("\n");
 }
-lastServerProcessButton.addEventListener("click",async()=>{
+async function refreshLatestServerProcess(showLoading=true){
+ if(latestServerProcessTimer)clearTimeout(latestServerProcessTimer);
+ lastServerProcessTimer=null;
  lastServerProcessButton.disabled=true;
- lastServerProcessStatus.textContent="Checking the server for your latest process…";
+ if(showLoading)lastServerProcessStatus.textContent="Checking the server for your latest process…";
  try{
   const response=await fetch(API+"/jobs/latest",{cache:"no-store"});
   const payload=await response.json();
@@ -125,12 +127,17 @@ lastServerProcessButton.addEventListener("click",async()=>{
    return;
   }
   lastServerProcessStatus.textContent=formatLatestServerProcess(payload.job);
+  if(payload.job.status==="queued"||payload.job.status==="running"){
+   latestServerProcessTimer=setTimeout(()=>refreshLatestServerProcess(false),7000);
+  }
  }catch(error){
   lastServerProcessStatus.textContent="Could not load the last server process: "+String(error?.message||error);
+  latestServerProcessTimer=setTimeout(()=>refreshLatestServerProcess(false),12000);
  }finally{
   lastServerProcessButton.disabled=false;
  }
-});
+}
+lastServerProcessButton.addEventListener("click",()=>refreshLatestServerProcess(true));
 
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function gdbJson(path){
