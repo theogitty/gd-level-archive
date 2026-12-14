@@ -18,6 +18,20 @@ You do **not** need to configure GitHub, Supabase, Cloudflare, or API keys.
 
 Website: https://theogitty.github.io/gd-level-archive/
 
+## Branch scans continue after you close the website
+
+Branch scanning now runs as a durable server-side job rather than inside the browser tab.
+
+1. Paste one or more GDBrowser creator profile links into the main box.
+2. Click **Start branch scan**. You do not need to click **Add levels** first.
+3. The website saves a job record in Supabase and displays its job status and progress.
+4. A GitHub-hosted worker checks for queued jobs every five minutes. It follows public profile levels and comments, checks duplicates against Supabase and Internet Archive, and adds eligible level metadata.
+5. The worker checkpoints its crawl state as it runs. If a hosted runner reaches its time limit, the next worker resumes from the saved state.
+
+You can close the browser tab, refresh the page, or turn off your device. Those actions stop only the browser's status display; they do not cancel the server-side job. Reopening the website in the same browser restores the most recent job status. The job itself remains stored in Supabase.
+
+A job is limited to 20 creator profiles, three commenter hops, 20 levels per profile, and five pages of 20 comments per level. The scheduled worker uses short execution chunks so jobs can resume without keeping a single runner alive indefinitely. The worker only queues level metadata; playable-data recovery and the hourly uploader still determine when an actual .gdlvl file can be created and uploaded.
+
 ## Branch scans and Internet Archive search
 
 The GitHub Pages site now has **Search archived levels** near the top. Search by Geometry Dash username, level name, or level ID. Search results link to the matching item on the [GD Level Archive Internet Archive profile](https://archive.org/details/@gd_level_archive_).
