@@ -269,6 +269,61 @@ Deno.serve(async(req)=>{
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
 
+ if(path.endsWith("/jobs/run-now")){
+  try{
+   if(!await publicRateAllowed(req))return reply({ok:false,error:"Manual server-run rate limit reached. Wait a minute before trying again."},429);
+   const githubToken=Deno.env.get("GITHUB_ACTIONS_TOKEN")||"";
+   if(!githubToken)return reply({ok:false,error:"Manual runs are not configured yet. Add GITHUB_ACTIONS_TOKEN to the Supabase Edge Function secrets."},503);
+   const now=Date.now();
+   const workers=[
+    {type:"level_submission",label:"ID/profile worker",workflow:"level-submission-worker.yml"},
+    {type:"branch_scan",label:"branch-scan worker",workflow:"branch-scan-worker.yml"}
+   ];
+   const results=await Promise.all(workers.map(async(worker)=>{
+    try{
+     const {count:queued,error:queuedError}=await db.from("branch_scan_jobs")
+      .select("id",{count:"exact",head:true}).eq("job_type",worker.type).eq("status","queued");
+     if(queuedError)throw queuedError;
+     const {count:expired,error:expiredError}=await db.from("branch_scan_jobs")
+      .select("id",{count:"exact",head:true}).eq("job_type",worker.type).eq("status","running").lt("lease_until",now);
+     if(expiredError)throw expiredError;
+     const pending=(queued||0)+(expired||0);
+     if(!pending)return {type:worker.type,label:worker.label,triggered:false,pending:0};
+     const response=await fetch("https://api.github.com/repos/theogitty/gd-level-archive/actions/workflows/"+worker.workflow+"/dispatches",{
+      method:"POST",
+      headers:{
+       "accept":"application/vnd.github+json",
+       "authorization":"Bearer "+githubToken,
+       "x-github-api-version":"2022-11-28",
+       "content-type":"application/json"
+      },
+      body:JSON.stringify({ref:"main"}),
+      signal:AbortSignal.timeout(15000)
+     });
+     if(response.status!==204){
+      const detail=(await response.text()).slice(0,240);
+      throw Error("HTTP "+response.status+(detail?": "+detail:""));
+     }
+     return {type:worker.type,label:worker.label,triggered:true,pending};
+    }catch(error){
+     return {type:worker.type,label:worker.label,triggered:false,pending:0,error:String(error?.message||error).slice(0,300)};
+    }
+   }));
+   const triggered=results.filter(item=>item.triggered);
+   const failed=results.filter(item=>item.error);
+   const skipped=results.filter(item=>!item.triggered&&!item.error);
+   return reply({
+    ok:failed.length===0,
+    triggered,
+    skipped,
+    errors:failed.map(item=>item.label+": "+item.error),
+    message:triggered.length
+     ?"Immediate server run requested for "+triggered.map(item=>item.label).join(" and ")+"."
+     :failed.length?"One or more workers could not be started.":"There are no queued or expired server jobs to run."
+   },failed.length?502:202);
+  }catch(e){console.error("manual server worker dispatch",e);return reply({ok:false,error:"Could not start the manual server run: "+String(e?.message||e).slice(0,260)},503)}
+ }
+
  if(path.endsWith("/levels/jobs")){
   try{
    const raw=await req.text();
