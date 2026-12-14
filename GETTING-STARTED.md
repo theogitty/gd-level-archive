@@ -40,6 +40,10 @@ The submission worker checks its queue every five minutes and checkpoints after 
 
 Branch scans are limited to 20 creator profiles, three commenter hops, 20 levels per profile, and five pages of 20 comments per level.
 
+### View the latest server process
+
+Choose **View last server process** beneath the main input area to retrieve the latest job submitted from your current network. It shows whether the job is queued, running, completed, failed, or cancelled, along with progress, completion counts, warnings, and any recorded error. This works after the browser has been closed or reopened; the job record remains on the server.
+
 ### When it is safe to leave
 
 For either process, do not close the page while it still says it is sending or saving the request. Once the **server accepted/saved** message and job ID appear, the complete job is stored in Supabase and no longer depends on the browser being open or your device being powered on. Reopening the website in the same browser restores the latest status for each process.
