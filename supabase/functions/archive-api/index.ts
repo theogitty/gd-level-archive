@@ -120,7 +120,7 @@ Deno.serve(async(req)=>{
   try{
    const {data,error}=await db.from("branch_scan_jobs")
     .select("id,status,progress_json,error,created_at,updated_at,started_at,finished_at")
-    .eq("id",id).maybeSingle();
+    .eq("id",id).eq("job_type","branch_scan").maybeSingle();
    if(error)throw error;
    if(!data)return reply({error:"Branch scan job was not found."},404);
    return reply({ok:true,job:{
