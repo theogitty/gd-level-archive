@@ -25,6 +25,8 @@ jobs:
           node-version: 22
       - name: Check uploader JavaScript syntax
         run: node --check scripts/hourly-uploader.mjs
+      - name: Check archived-row cleanup syntax
+        run: node --check scripts/purge-archived-levels.mjs
       - name: Check automatic acquisition workers without network requests
         run: |
           node --check scripts/local-boomlings-fetch.mjs
