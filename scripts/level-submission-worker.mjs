@@ -461,24 +461,46 @@ async function processJob(job) {
   console.log("Checkpointed level-submission job " + job.id + " after " + operations + " operations.");
 }
 
-async function main() {
+async function runWorker(workerNumber) {
   const job = await claimJob();
   if (!job) {
-    console.log("No queued or expired level-submission jobs.");
+    console.log("Worker " + workerNumber + ": no queued or expired level-submission jobs.");
     return;
   }
-  console.log("Claimed durable level-submission job " + job.id + ".");
+  console.log("Worker " + workerNumber + " claimed durable level-submission job " + job.id + ".");
   try {
     await processJob(job);
   } catch (error) {
     const state = job.state_json && typeof job.state_json === "object"
-      ? job.state_json : emptyState(job.requested_items || [], "");
+      ? job.state_json
+      : emptyState(job.requested_items || [], "");
     addWarning(state, String(error?.message || error));
     await saveJob(job, state,
       progressFor(state, "queued", "Worker error; checkpoint retained for retry."),
       "queued",
       String(error?.message || error).slice(0, 400));
     console.error("Level-submission worker error; job remains resumable:", error);
+  }
+}
+
+async function main() {
+  const requested = Number(process.env.WORKER_COUNT || 1);
+  const workerCount = Number.isFinite(requested)
+    ? Math.max(1, Math.min(10, Math.floor(requested)))
+    : 1;
+  console.log("Starting " + workerCount + " level-submission worker(s).");
+  const results = await Promise.all(Array.from({ length: workerCount }, async (_, index) => {
+    try {
+      await runWorker(index + 1);
+      return null;
+    } catch (error) {
+      console.error("Worker " + (index + 1) + " failed before processing a job:", error);
+      return error;
+    }
+  }));
+  const failures = results.filter(Boolean);
+  if (failures.length) {
+    throw new Error(failures.length + " worker(s) could not claim a job.");
   }
 }
 await main();
