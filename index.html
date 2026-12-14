@@ -32,7 +32,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div style="text-align:right"><button id="forceUpload" type="button">Force upload check</button></div>
 <p id="forceUploadStatus" role="status" aria-live="polite"></p>
 </section><p>Paste Geometry Dash level IDs, GDBrowser level links, or creator profile links, one per line.</p>
-<form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262&#10;https://gdbrowser.com/u/creatorname"></textarea><div class="action-row"><button id="submit" type="submit">Add levels</button><button id="branchScan" class="secondary-button" type="button" disabled>Branch scan</button></div><p id="status" role="status" aria-live="polite"></p><p class="branch-note">Branch scan follows public level commenters into their uploaded levels, then follows the commenters on those levels recursively. Already-archived levels are still inspected for commenters. Private friend lists are not accessible without each player's authenticated account, so this scan does not try to access them.</p><p id="branchStatus" role="status" aria-live="polite"></p></form>
+<form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262&#10;https://gdbrowser.com/u/creatorname"></textarea><div class="action-row"><button id="submit" type="submit">Add levels</button><button id="branchScan" class="secondary-button" type="button" disabled>Start branch scan</button></div><p id="status" role="status" aria-live="polite"></p><p class="branch-note">Starts a saved server-side job that follows public level commenters into their uploaded levels, then follows commenters recursively. The scan continues on GitHub-hosted workers even when you close this page. Already-archived levels are still inspected. Private friend lists are not accessible without each player's authenticated account.</p><p id="branchStatus" role="status" aria-live="polite"></p></form>
 <section aria-labelledby="gdex-heading">
 <h2 id="gdex-heading">Import GMD level backups</h2>
 <p>Select one or more full <code>.gmd</code> level files exported by GDEX or GDShare, or downloaded from a public GMD backup. The importer accepts both plain and compressed <code>k4</code> level strings and expands compressed data locally in your browser. For GDShare, open <strong>My Levels</strong> in Geometry Dash, select your levels, and use its export button to save them as individual <code>.gmd</code> files. Complete level data is saved so the hourly uploader can work without contacting Boomlings. GDShare 1.6.0 targets Geometry Dash 2.2081 on Android and iOS; do not assume it works on 2.2091. GDEX metadata-only JSON exports are not sufficient.</p>
@@ -84,7 +84,7 @@ forceUploadButton.addEventListener("click",async()=>{
 fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");healthLabel.textContent="Archive online · "+d.pending+" waiting · "+d.uploaded+" archived";}).catch(()=>{healthLabel.textContent="Archive status could not be checked right now.";});
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
 const branchButton=document.getElementById("branchScan"),branchStatus=document.getElementById("branchStatus");
-let lastBranchProfiles=[];
+let lastBranchProfiles=[],activeBranchJobId=null,branchPollTimer=null;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function gdbJson(path){
  let last;
@@ -190,7 +190,7 @@ async function checkKnown(ids){
  return known;
 }
 form.addEventListener("submit",async e=>{
- e.preventDefault();button.disabled=true;branchButton.disabled=true;lastBranchProfiles=[];branchStatus.textContent="";
+ e.preventDefault();button.disabled=true;
  try{
   const entries=[...new Set(field.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))].map(parseSubmission);
   if(!entries.length)throw Error("Enter at least one level ID, level link, or creator profile link.");
@@ -224,74 +224,89 @@ form.addEventListener("submit",async e=>{
  finally{button.disabled=false}
 });
 
-branchButton.addEventListener("click",async()=>{
- if(!lastBranchProfiles.length){branchStatus.textContent="Add a creator profile link first.";return}
- branchButton.disabled=true;
- const MAX_PROFILES=20,MAX_DEPTH=3,MAX_LEVELS_PER_PROFILE=20;
- const queue=lastBranchProfiles.map(item=>({item,depth:0}));
- const queuedHandles=new Set(lastBranchProfiles.map(item=>String(item.name||item.id||"").toLowerCase()));
- const scannedCreators=new Set(),discoveredLevels=new Map(),warnings=[];
- let scannedLevels=0,scannedComments=0,scannedProfiles=0;
+function readBranchProfiles(){
+ const profiles=[],seen=new Set();
+ for(const value of [...new Set(field.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))]){
+  try{
+   const item=parseSubmission(value);
+   if(item.kind!=="profile"&&item.kind!=="profileAccount")continue;
+   const key=(item.name||item.id||"").toLowerCase();
+   if(!seen.has(key)){seen.add(key);profiles.push(item)}
+  }catch{}
+ }
+ return profiles;
+}
+function refreshBranchAvailability(){
+ lastBranchProfiles=readBranchProfiles();
+ branchButton.disabled=lastBranchProfiles.length===0;
+ if(!lastBranchProfiles.length)branchStatus.textContent="Paste a GDBrowser creator profile link to enable background branch scanning.";
+}
+field.addEventListener("input",refreshBranchAvailability);
+refreshBranchAvailability();
+
+function formatBranchJob(job){
+ const p=job.progress||{},summary=p.summary||{};
+ const counts=(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels · "+(p.commentsScanned||0)+" comments";
+ const detail=p.detail||"";
+ const totals=job.status==="completed"
+  ? " Added "+(summary.added||0)+", skipped "+(summary.duplicates||0)+" database duplicates, already archived "+(summary.alreadyArchived||0)+", deferred "+(summary.deferred||0)+"."
+  : "";
+ return "Background scan "+job.status+". "+counts+". "+detail+totals+
+  (Array.isArray(p.warnings)&&p.warnings.length?" Warnings: "+p.warnings.slice(0,3).join(" | "):"")+
+  (job.error?" Error: "+job.error:"");
+}
+async function pollBranchJob(jobId){
+ activeBranchJobId=jobId;
  try{
-  while(queue.length&&scannedProfiles<MAX_PROFILES){
-   const current=queue.shift();
-   let result;
-   try{
-    branchStatus.textContent="Branch scan: reading creator "+(scannedProfiles+1)+" of "+MAX_PROFILES+", depth "+current.depth+"…";
-    result=await fetchProfileLevels(current.item,MAX_LEVELS_PER_PROFILE,branchStatus);
-   }catch(error){if(warnings.length<12)warnings.push(String(error?.message||error));continue}
-   const creatorKey=String(result.profile.playerID||result.profile.name).toLowerCase();
-   if(scannedCreators.has(creatorKey))continue;
-   scannedCreators.add(creatorKey);scannedProfiles++;
-   for(const level of result.levels){
-    if(!discoveredLevels.has(String(level.id)))discoveredLevels.set(String(level.id),{...level,submissionMethod:"branch-comment"});
-    scannedLevels++;
-    try{
-     for(let commentPage=0;commentPage<5;commentPage++){
-      const response=await fetch(API+"/branch/comments?id="+encodeURIComponent(level.id)+"&page="+commentPage,{cache:"no-store"});
-      const payload=await response.json();
-      if(!response.ok||!payload.ok)throw Error(payload.error||"Comment lookup failed for level "+level.id+".");
-      const commenters=Array.isArray(payload.commenters)?payload.commenters:[];
-      scannedComments+=commenters.length;
-      if(current.depth<MAX_DEPTH){
-       for(const commenter of commenters){
-        const handle=String(commenter.username||"").trim();
-        const accountID=String(commenter.accountID||"");
-        if(!handle&&!/^[0-9]{1,12}$/.test(accountID))continue;
-        const key=(handle||accountID).toLowerCase();
-        if(queuedHandles.has(key)||scannedCreators.size+queue.length>=MAX_PROFILES)continue;
-        queuedHandles.add(key);
-        queue.push({item:handle?{kind:"profile",name:handle}:{kind:"profileAccount",id:accountID},depth:current.depth+1});
-       }
-      }
-      if(!payload.hasMore)break;
-      await pause(1000);
-     }
-    }catch(error){if(warnings.length<12)warnings.push("Level "+level.id+": "+String(error?.message||error))}
-    await pause(100);
+  const response=await fetch(API+"/branch/jobs?id="+encodeURIComponent(jobId),{cache:"no-store"});
+  const payload=await response.json();
+  if(!response.ok||!payload.ok)throw Error(payload.error||"Could not load background scan status.");
+  const job=payload.job;
+  branchStatus.textContent=formatBranchJob(job);
+  if(job.status==="queued"||job.status==="running"){
+   if(branchPollTimer)clearTimeout(branchPollTimer);
+   branchPollTimer=setTimeout(()=>pollBranchJob(jobId),7000);
+  }else{
+   if(branchPollTimer)clearTimeout(branchPollTimer);
+   branchPollTimer=null;
+   if(job.status==="completed"||job.status==="failed"||job.status==="cancelled"){
+    try{localStorage.removeItem("gdla:last-branch-job")}catch{}
    }
-   if(result.warning&&warnings.length<12)warnings.push(result.profile.name+": "+result.warning);
-   await pause(300);
   }
-  if(queue.length&&scannedProfiles>=MAX_PROFILES)warnings.push("Stopped at the safety limit of "+MAX_PROFILES+" creator profiles.");
-  const levels=[...discoveredLevels.values()];
-  if(!levels.length)throw Error("No uploaded levels were found in the profiles that could be read.");
-  branchStatus.textContent="Checking "+levels.length+" discovered levels against Supabase and Internet Archive…";
-  const known=await checkKnown(levels.map(level=>level.id));
-  const fresh=levels.filter(level=>!known.has(String(level.id)));
-  let saved=0,duplicates=levels.length-fresh.length,deferred=0;
-  for(let i=0;i<fresh.length;i+=100){
-   branchStatus.textContent="Adding branch discoveries "+(i+1)+"–"+Math.min(i+100,fresh.length)+" of "+fresh.length+"…";
-   const batch=fresh.slice(i,i+100).map(level=>({...level,submissionMethod:"branch-comment"}));
-   const response=await fetch(API+"/levels",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({levels:batch})});
-   const data=await response.json();if(!response.ok)throw Error(data.error||"Branch discoveries could not be added.");
-   saved+=Number(data.saved||0);duplicates+=Number(data.duplicates||0);deferred+=Number(data.deferred||0);
-   if(i+100<fresh.length)await pause(250);
-  }
-  branchStatus.textContent="Branch scan complete: "+scannedProfiles+" creator profiles, "+scannedLevels+" profile-level entries, "+scannedComments+" public comments; "+saved+" new levels added; "+duplicates+" already in Supabase or Internet Archive; "+deferred+" deferred because the queue is full."+(warnings.length?" Warnings: "+warnings.slice(0,5).join(" | "):"")+" Private friend lists were not accessed.";
- }catch(error){branchStatus.textContent="Branch scan stopped: "+String(error?.message||error)+". Any saved levels remain safe; retry to continue."}
- finally{branchButton.disabled=!lastBranchProfiles.length}
+ }catch(error){
+  branchStatus.textContent="The background job is saved on the server. Its status is temporarily unavailable; this scan is not cancelled. "+String(error?.message||error);
+  if(branchPollTimer)clearTimeout(branchPollTimer);
+  branchPollTimer=setTimeout(()=>pollBranchJob(jobId),12000);
+ }
+}
+branchButton.addEventListener("click",async()=>{
+ const profiles=readBranchProfiles();
+ lastBranchProfiles=profiles;
+ if(!profiles.length){branchStatus.textContent="Paste at least one GDBrowser creator profile link first.";branchButton.disabled=true;return}
+ branchButton.disabled=true;
+ if(branchPollTimer)clearTimeout(branchPollTimer);
+ branchStatus.textContent="Saving your branch scan on the server…";
+ try{
+  const response=await fetch(API+"/branch/jobs",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({profiles})
+  });
+  const payload=await response.json();
+  if(!response.ok||!payload.ok)throw Error(payload.error||"The server could not queue this branch scan.");
+  activeBranchJobId=payload.jobId;
+  try{localStorage.setItem("gdla:last-branch-job",activeBranchJobId)}catch{}
+  branchStatus.textContent="Branch scan saved. It will continue on the hosted worker even if you close this page. Job ID: "+activeBranchJobId;
+  pollBranchJob(activeBranchJobId);
+ }catch(error){
+  branchStatus.textContent="Could not start the background scan: "+String(error?.message||error);
+ }finally{
+  refreshBranchAvailability();
+ }
 });
+try{
+ const savedJob=localStorage.getItem("gdla:last-branch-job");
+ if(savedJob&&/^[0-9a-f-]{36}$/i.test(savedJob))pollBranchJob(savedJob);
+}catch{}
 
 const archiveSearchInput=document.getElementById("archiveSearchInput"),archiveSearchButton=document.getElementById("archiveSearchButton"),archiveSearchStatus=document.getElementById("archiveSearchStatus"),archiveSearchResults=document.getElementById("archiveSearchResults");
 async function searchArchivedLevels(){
