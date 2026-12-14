@@ -114,6 +114,24 @@ Deno.serve(async(req)=>{
   }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String(e?.message||e).slice(0,200)},502)}
  }
 
+
+ if(req.method==="GET"&&path.endsWith("/jobs/latest")){
+  try{
+   const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
+   const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
+   const {data,error}=await db.from("branch_scan_jobs")
+    .select("id,job_type,status,progress_json,error,created_at,updated_at,started_at,finished_at")
+    .contains("state_json",{requesterHash})
+    .order("created_at",{ascending:false}).limit(1).maybeSingle();
+   if(error)throw error;
+   if(!data)return reply({ok:true,job:null});
+   return reply({ok:true,job:{
+    id:data.id,type:data.job_type,status:data.status,progress:data.progress_json||{},error:data.error||null,
+    createdAt:data.created_at,updatedAt:data.updated_at,startedAt:data.started_at,finishedAt:data.finished_at
+   }});
+  }catch(e){console.error("latest server job",e);return reply({ok:false,error:"Could not load the latest server process: "+String(e?.message||e).slice(0,200)},503)}
+ }
+
  if(req.method==="GET"&&path.endsWith("/branch/jobs")){
   const id=String(url.searchParams.get("id")||"");
   if(!/^[0-9a-f-]{36}$/i.test(id))return reply({error:"A valid branch job ID is required."},400);
