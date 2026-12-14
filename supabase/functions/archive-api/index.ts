@@ -447,11 +447,11 @@ Deno.serve(async(req)=>{
    const {count:recentCount,error:recentError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).gte("created_at",now-10*60*1000).contains("state_json",{requesterHash});
    if(recentError)throw recentError;
-   if((recentCount||0)>=3)return reply({error:"You have started 25 archive jobs in the last ten minutes. Let some finish before starting more."},429);
+   if((recentCount||0)>=25)return reply({error:"You have started 25 archive jobs in the last ten minutes. Let some finish before starting more."},429);
    const {count,error:countError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).in("status",["queued","running"]);
    if(countError)throw countError;
-   if((count||0)>=20)return reply({error:"The server job queue is full (100 active or waiting jobs). Try again after some jobs finish."},429);
+   if((count||0)>=100)return reply({error:"The server job queue is full (100 active or waiting jobs). Try again after some jobs finish."},429);
    const profileQueue=[],queuedProfileKeys:any={};
    for(const item of profiles){
     const key=String(item.name||item.id).toLowerCase();
