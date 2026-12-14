@@ -2,9 +2,28 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>GD Level Archive</title>
 <style>
 :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b0b0e;color:#f2f2f5}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}main{width:min(100%,600px)}header{display:flex;justify-content:flex-end;margin-bottom:24px}a{color:#aaa;text-decoration:none;font-size:13px}a:hover{color:white}textarea{width:100%;min-height:170px;resize:vertical;border:1px solid #34343d;border-radius:12px;background:#15151b;color:#f4f4f6;padding:16px;font:inherit;line-height:1.5}button{margin-top:12px;border:0;border-radius:9px;background:#eee;color:#111;padding:11px 18px;font-weight:700;cursor:pointer}button:disabled{opacity:.5}#status{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.note{font-size:12px;color:#777;line-height:1.6;margin-top:24px}
-input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd}h2{font-size:18px;margin:0 0 8px}section{margin-top:28px;padding-top:22px;border-top:1px solid #292930}section p{color:#aaa;font-size:13px;line-height:1.55}#gdexStatus{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.catalogue-controls{display:grid;grid-template-columns:1fr;gap:7px;margin:14px 0}.catalogue-controls label{font-size:12px;color:#aaa}.catalogue-controls input,.catalogue-controls select{width:100%;padding:11px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.catalogue-list{max-height:520px;overflow:auto;border-top:1px solid #292930}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px solid #24242b}.backup-row strong{display:block;font-size:13px;font-weight:650}.backup-meta{font-size:11px;color:#85858f;margin-top:3px}.backup-link{flex-shrink:0;border:1px solid #454550;border-radius:8px;padding:8px 10px;color:#eee;text-decoration:none;font-size:12px}.backup-archived{flex-shrink:0;color:#83c99a;font-size:11px}.backup-link:hover{border-color:#aaa;color:#fff}.manual-sheet-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:14px 0}.manual-sheet-controls label{font-size:12px;color:#aaa}.manual-sheet-controls input{width:100%;padding:10px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.manual-sheet-wrap{width:100%;overflow:auto;border:1px solid #292930;border-radius:10px}.manual-sheet{width:100%;min-width:760px;border-collapse:collapse;font-size:12px;text-align:left}.manual-sheet th,.manual-sheet td{padding:10px 11px;border-bottom:1px solid #292930;vertical-align:top}.manual-sheet th{position:sticky;top:0;background:#17171e;color:#aaa;font-weight:650}.manual-sheet td{color:#ddd;line-height:1.45}.manual-sheet tr:last-child td{border-bottom:0}.manual-sheet .blocker{color:#f0bd76;min-width:230px;max-width:380px;overflow-wrap:anywhere}.manual-sheet .ready{color:#83c99a}.manual-sheet a{color:#b9c9ef;text-decoration:underline}.manual-sheet-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.manual-sheet-footer button{margin-top:0}.manual-sheet-empty{padding:14px;color:#888;font-size:13px}.manual-sheet-count{font-size:12px;color:#aaa}</style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@gd_level_archive_" target="_blank" rel="noopener">Internet Archive profile</a></header>
+input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd}h2{font-size:18px;margin:0 0 8px}section{margin-top:28px;padding-top:22px;border-top:1px solid #292930}section p{color:#aaa;font-size:13px;line-height:1.55}#gdexStatus{min-height:24px;color:#bbb;font-size:13px;line-height:1.5;overflow-wrap:anywhere}.catalogue-controls{display:grid;grid-template-columns:1fr;gap:7px;margin:14px 0}.catalogue-controls label{font-size:12px;color:#aaa}.catalogue-controls input,.catalogue-controls select{width:100%;padding:11px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.catalogue-list{max-height:520px;overflow:auto;border-top:1px solid #292930}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 2px;border-bottom:1px solid #24242b}.backup-row strong{display:block;font-size:13px;font-weight:650}.backup-meta{font-size:11px;color:#85858f;margin-top:3px}.backup-link{flex-shrink:0;border:1px solid #454550;border-radius:8px;padding:8px 10px;color:#eee;text-decoration:none;font-size:12px}.backup-archived{flex-shrink:0;color:#83c99a;font-size:11px}.backup-link:hover{border-color:#aaa;color:#fff}.manual-sheet-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:14px 0}.manual-sheet-controls label{font-size:12px;color:#aaa}.manual-sheet-controls input{width:100%;padding:10px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.manual-sheet-wrap{width:100%;overflow:auto;border:1px solid #292930;border-radius:10px}.manual-sheet{width:100%;min-width:760px;border-collapse:collapse;font-size:12px;text-align:left}.manual-sheet th,.manual-sheet td{padding:10px 11px;border-bottom:1px solid #292930;vertical-align:top}.manual-sheet th{position:sticky;top:0;background:#17171e;color:#aaa;font-weight:650}.manual-sheet td{color:#ddd;line-height:1.45}.manual-sheet tr:last-child td{border-bottom:0}.manual-sheet .blocker{color:#f0bd76;min-width:230px;max-width:380px;overflow-wrap:anywhere}.manual-sheet .ready{color:#83c99a}.manual-sheet a{color:#b9c9ef;text-decoration:underline}.manual-sheet-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.manual-sheet-footer button{margin-top:0}.manual-sheet-empty{padding:14px;color:#888;font-size:13px}.manual-sheet-count{font-size:12px;color:#aaa}
+.action-row{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}.action-row button{margin-top:12px}
+.secondary-button{background:#24242d;color:#f1f1f3;border:1px solid #454550}
+.archive-search-results{border-top:1px solid #292930;margin-top:14px}
+.archive-result{display:flex;justify-content:space-between;gap:14px;padding:12px 2px;border-bottom:1px solid #24242b}
+.archive-result strong{display:block;font-size:13px}
+.archive-result-meta{font-size:11px;color:#92929c;line-height:1.5;margin-top:4px;overflow-wrap:anywhere}
+.archive-result a{flex-shrink:0;color:#d9e2ff;text-decoration:underline}
+.branch-note{font-size:12px;color:#888;line-height:1.55}
+</style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@gd_level_archive_" target="_blank" rel="noopener">Internet Archive profile</a></header>
 <!-- Local save import support enabled; deploy revision 2026-12-12 -->
 <h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
+<section aria-labelledby="archive-search-heading">
+<h2 id="archive-search-heading">Search archived levels</h2>
+<p>Search the Internet Archive profile by Geometry Dash username, level name, or level ID. Results link directly to the archived project.</p>
+<div class="manual-sheet-controls">
+ <div><label for="archiveSearchInput">Username, level name, or ID</label><input id="archiveSearchInput" type="search" maxlength="120" placeholder="e.g. RobTop, Stereo Madness, 128"></div>
+ <button id="archiveSearchButton" type="button">Search archive</button>
+</div>
+<p id="archiveSearchStatus" role="status" aria-live="polite"></p>
+<div id="archiveSearchResults" class="archive-search-results" aria-live="polite"></div>
+</section>
 <section aria-labelledby="manual-upload-heading">
 <h2 id="manual-upload-heading">Manual upload check</h2>
 <p>Enter your private manual-upload passphrase to request an immediate run. This does not bypass Internet Archive limits. Manual requests have a 10-minute cooldown.</p>
@@ -13,7 +32,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div style="text-align:right"><button id="forceUpload" type="button">Force upload check</button></div>
 <p id="forceUploadStatus" role="status" aria-live="polite"></p>
 </section><p>Paste Geometry Dash level IDs, GDBrowser level links, or creator profile links, one per line.</p>
-<form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262&#10;https://gdbrowser.com/u/creatorname"></textarea><div style="text-align:right"><button id="submit">Add levels</button></div><p id="status" role="status" aria-live="polite"></p></form>
+<form id="form"><textarea id="links" maxlength="30000" required placeholder="11274262&#10;https://gdbrowser.com/11274262&#10;https://gdbrowser.com/u/creatorname"></textarea><div class="action-row"><button id="submit" type="submit">Add levels</button><button id="branchScan" class="secondary-button" type="button" disabled>Branch scan</button></div><p id="status" role="status" aria-live="polite"></p><p class="branch-note">Branch scan follows public level commenters into their uploaded levels, then follows those levels public commenters recursively. Already-archived levels are still inspected for commenters. Private friend lists are not accessible without each player account login, so this scan does not try to access them.</p><p id="branchStatus" role="status" aria-live="polite"></p></form>
 <section aria-labelledby="gdex-heading">
 <h2 id="gdex-heading">Import GMD level backups</h2>
 <p>Select one or more full <code>.gmd</code> level files exported by GDEX or GDShare, or downloaded from a public GMD backup. The importer accepts both plain and compressed <code>k4</code> level strings and expands compressed data locally in your browser. For GDShare, open <strong>My Levels</strong> in Geometry Dash, select your levels, and use its export button to save them as individual <code>.gmd</code> files. Complete level data is saved so the hourly uploader can work without contacting Boomlings. GDShare 1.6.0 targets Geometry Dash 2.2081 on Android and iOS; do not assume it works on 2.2091. GDEX metadata-only JSON exports are not sufficient.</p>
@@ -64,6 +83,8 @@ forceUploadButton.addEventListener("click",async()=>{
 });
 fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");healthLabel.textContent="Archive online · "+d.pending+" waiting · "+d.uploaded+" archived";}).catch(()=>{healthLabel.textContent="Archive status could not be checked right now.";});
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
+const branchButton=document.getElementById("branchScan"),branchStatus=document.getElementById("branchStatus");
+let lastBranchProfiles=[];
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function gdbJson(path){
  let last;
@@ -125,17 +146,18 @@ async function resolveProfile(item){
  if(!/^[0-9]{1,12}$/.test(playerID))throw Error("GDBrowser could not resolve the creator profile "+identifier+".");
  return {playerID,name:String(profile.username||profile.name||profile.author||identifier),accountID:String(profile.accountID||profile.accountId||"")};
 }
-async function fetchProfileLevels(item){
+async function fetchProfileLevels(item,maxLevels=10000,progress=status){
  const profile=await resolveProfile(item),all=new Map();let warning="";
- for(let page=0;page<500&&all.size<10000;page++){
-  status.textContent="Reading "+profile.name+"'s uploaded levels (page "+(page+1)+")…";
+ const maxPages=Math.min(500,Math.max(1,Math.ceil(maxLevels/10)));
+ for(let page=0;page<maxPages&&all.size<maxLevels;page++){
+  progress.textContent="Reading "+profile.name+"'s uploaded levels (page "+(page+1)+")…";
   let data;
   try{data=await gdbJson("/search/"+encodeURIComponent(profile.playerID)+"?user=1&count=500&page="+page)}
   catch(e){if(!all.size)throw e;warning="Profile import stopped after page "+page+": "+e.message;break}
   const levels=normalizeProfileLevels(data,profile);
   if(!levels.length)break;
   let added=0;
-  for(const level of levels){if(!all.has(level.id)){all.set(level.id,level);added++}if(all.size>=10000)break}
+  for(const level of levels){if(!all.has(level.id)){all.set(level.id,level);added++}if(all.size>=maxLevels)break}
   if(!added){warning="GDBrowser repeated a page; stopped to avoid importing duplicates.";break}
   // GDBrowser's pages field is not a reliable total-page count.
   // Live checks returned pages=1 even while page=1 and page=2 had more results.
@@ -157,13 +179,18 @@ async function checkKnown(ids){
  const known=new Set();
  for(let i=0;i<ids.length;i+=1000){
   const r=await fetch(API+"/levels/check",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ids:ids.slice(i,i+1000)})});
-  const d=await r.json();if(!r.ok)throw Error(d.error||"Duplicate check failed.");
+  const d=await r.json();if(!r.ok)throw Error(d.error||"Database duplicate check failed.");
   for(const id of d.known||[])known.add(String(id));
+ }
+ for(let i=0;i<ids.length;i+=100){
+  const r=await fetch(API+"/archive/check",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ids:ids.slice(i,i+100)})});
+  const d=await r.json();if(!r.ok)throw Error(d.error||"Internet Archive duplicate check failed; no levels were submitted.");
+  for(const id of d.archived||[])known.add(String(id));
  }
  return known;
 }
 form.addEventListener("submit",async e=>{
- e.preventDefault();button.disabled=true;
+ e.preventDefault();button.disabled=true;branchButton.disabled=true;lastBranchProfiles=[];branchStatus.textContent="";
  try{
   const entries=[...new Set(field.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))].map(parseSubmission);
   if(!entries.length)throw Error("Enter at least one level ID, level link, or creator profile link.");
@@ -179,7 +206,9 @@ form.addEventListener("submit",async e=>{
   }
   const levels=[...byId.values()];
   if(!levels.length)throw Error("No valid levels were found.");
-  status.textContent="Checking "+levels.length+" discovered level(s) against the archive…";
+  lastBranchProfiles=entries.filter(item=>item.kind==="profile"||item.kind==="profileAccount");
+  branchButton.disabled=!lastBranchProfiles.length;
+  status.textContent="Checking "+levels.length+" discovered level(s) against Supabase and Internet Archive…";
   const known=await checkKnown(levels.map(x=>x.id)),fresh=levels.filter(x=>!known.has(String(x.id)));
   if(!fresh.length){status.textContent="All "+levels.length+" discovered level(s) are already in the archive queue or database."+(warnings.length?" "+warnings.join(" "):"");return}
   let saved=0,duplicates=levels.length-fresh.length,deferred=0;
