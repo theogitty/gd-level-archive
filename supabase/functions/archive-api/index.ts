@@ -132,7 +132,7 @@ Deno.serve(async(req)=>{
     const usernameIndex=parts.indexOf("6");
     const username=usernameIndex>=0?String(parts[usernameIndex+2]||""):"";
     const playerID=value("3");
-    const accountID=value("16");
+    const accountID=value("16").split("#",1)[0];
     if(username||/^[0-9]+$/.test(playerID))commenters.push({username,playerID,accountID});
    }
    return reply({ok:true,levelID:id,page,commenters,returned:records.length,hasMore:records.length===20,source:"Boomlings"});
