@@ -375,10 +375,11 @@ function formatBranchJob(job){
  const commentStats=(p.commentPagesRead||0)+" comment pages read · "+(p.commentPagesFailed||0)+" failed"+
   (Object.keys(p.commentSources||{}).length?" ("+Object.entries(p.commentSources).map(([source,count])=>source+": "+count).join(", ")+")":"");
  const detail=p.detail||"";
- const totals=job.status==="completed"
-  ? " Added "+(summary.added||0)+", skipped "+(summary.duplicates||0)+" database duplicates, already archived "+(summary.alreadyArchived||0)+", deferred "+(summary.deferred||0)+"."
-  : "";
- return "Background scan "+job.status+". "+counts+". "+commentStats+". "+detail+totals+
+ const checked=(p.levelsChecked||0)+" checked";
+ const totals=" Results so far: "+(summary.added||0)+" added · "+(summary.duplicates||0)+" database duplicates · "+
+  (summary.alreadyArchived||0)+" already archived · "+(summary.deferred||0)+" deferred · "+
+  (summary.unverified||0)+" unverified.";
+ return "Background scan "+job.status+". "+counts+". "+checked+". "+commentStats+". "+detail+totals+
   (Array.isArray(p.warnings)&&p.warnings.length?" Warnings: "+p.warnings.slice(0,3).join(" | "):"")+
   (job.error?" Error: "+job.error:"");
 }
