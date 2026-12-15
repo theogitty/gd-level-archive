@@ -101,7 +101,8 @@ function formatLatestServerProcess(job){
   "Job ID: "+job.id
  ];
  if(job.type==="branch_scan"){
-  lines.push("Progress: "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels · "+(p.commentsScanned||0)+" comments");
+  lines.push("Progress: "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels · "+(p.commentsScanned||0)+" commenters");
+  lines.push("Comments: "+(p.commentPagesRead||0)+" pages read · "+(p.commentPagesFailed||0)+" failed · "+Object.entries(p.commentSources||{}).map(([source,count])=>source+" "+count).join(", "));
  }else{
   lines.push("Progress: "+(p.inputsProcessed||0)+"/"+(p.inputsTotal||0)+" inputs · "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels discovered");
  }
@@ -370,12 +371,14 @@ refreshBranchAvailability();
 
 function formatBranchJob(job){
  const p=job.progress||{},summary=p.summary||{};
- const counts=(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels · "+(p.commentsScanned||0)+" comments";
+ const counts=(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels · "+(p.commentsScanned||0)+" commenters";
+ const commentStats=(p.commentPagesRead||0)+" comment pages read · "+(p.commentPagesFailed||0)+" failed"+
+  (Object.keys(p.commentSources||{}).length?" ("+Object.entries(p.commentSources).map(([source,count])=>source+": "+count).join(", ")+")":"");
  const detail=p.detail||"";
  const totals=job.status==="completed"
   ? " Added "+(summary.added||0)+", skipped "+(summary.duplicates||0)+" database duplicates, already archived "+(summary.alreadyArchived||0)+", deferred "+(summary.deferred||0)+"."
   : "";
- return "Background scan "+job.status+". "+counts+". "+detail+totals+
+ return "Background scan "+job.status+". "+counts+". "+commentStats+". "+detail+totals+
   (Array.isArray(p.warnings)&&p.warnings.length?" Warnings: "+p.warnings.slice(0,3).join(" | "):"")+
   (job.error?" Error: "+job.error:"");
 }
