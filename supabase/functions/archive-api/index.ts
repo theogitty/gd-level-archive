@@ -101,8 +101,8 @@ Deno.serve(async(req)=>{
    const escaped=rawQuery.split(slash).join(slash+slash).split('"').join(slash+'"');
    const phrase='"'+escaped+'"';
    const query=/^[0-9]{1,12}$/.test(rawQuery)
-    ?'uploader:gd_level_archive_ AND identifier:"gd-level-archive-'+rawQuery+'"'
-    :'uploader:gd_level_archive_ AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
+    ?'_uploader_useritem:@gd_level_archive_ AND identifier:"gd-level-archive-'+rawQuery+'"'
+    :'_uploader_useritem:@gd_level_archive_ AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
    const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
    for(const field of ["identifier","title","description","creator","date","downloads"])params.append("fl[]",field);
    const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
