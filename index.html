@@ -101,10 +101,14 @@ function formatLatestServerProcess(job){
   "Job ID: "+job.id
  ];
  if(job.type==="branch_scan"){
-  lines.push("Progress: "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels · "+(p.commentsScanned||0)+" commenters");
+  lines.push("Progress: "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels discovered · "+(p.levelsChecked||0)+" checked · "+(p.commentsScanned||0)+" commenters");
+  lines.push("Results so far: "+(summary.added||0)+" added · "+(summary.duplicates||0)+" database duplicates · "+(summary.alreadyArchived||0)+" already archived · "+(summary.deferred||0)+" deferred · "+(summary.unverified||0)+" unverified");
   lines.push("Comments: "+(p.commentPagesRead||0)+" pages read · "+(p.commentPagesFailed||0)+" failed · "+Object.entries(p.commentSources||{}).map(([source,count])=>source+" "+count).join(", "));
  }else{
   lines.push("Progress: "+(p.inputsProcessed||0)+"/"+(p.inputsTotal||0)+" inputs · "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels discovered");
+  if(job.status==="completed"||job.status==="failed"){
+   lines.push("Results: "+(summary.added||0)+" added · "+(summary.duplicates||0)+" duplicates · "+(summary.alreadyArchived||0)+" already archived · "+(summary.deferred||0)+" deferred");
+  }
  }
  if(p.detail)lines.push("Details: "+p.detail);
  if(job.status==="completed"||job.status==="failed"){
