@@ -18,6 +18,7 @@ const MAX_DEPTH = 3;
 const MAX_LEVELS_PER_PROFILE = 20;
 const COMMENT_PAGE_SIZE = 20;
 const MAX_COMMENT_PAGES = 5;
+const RECONCILE_BATCH_SIZE = 12;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function request(path, options = {}) {
@@ -327,6 +328,7 @@ function emptyState(profiles) {
     commentQueue: [],
     queuedCommentPages: {},
     levelsById: {},
+    levelOrder: [],
     profilesScanned: 0,
     levelsDiscovered: 0,
     commentsScanned: 0,
@@ -362,7 +364,8 @@ function progressFor(state, status, detail = "") {
   return {
     phase: state.phase,
     profilesScanned: state.profilesScanned,
-    levelsDiscovered: Object.keys(state.levelsById).length,
+    levelsDiscovered: Array.isArray(state.levelOrder) ? state.levelOrder.length : Object.keys(state.levelsById || {}).length,
+    levelsChecked: Number(state.reconcileOffset || 0),
     commentsScanned: state.commentsScanned,
     commentPagesRead: Number(state.commentPagesRead || 0),
     commentPagesFailed: Number(state.commentPagesFailed || 0),
@@ -536,11 +539,40 @@ async function processJob(job) {
   if (!Number.isFinite(Number(state.commentPagesRead))) state.commentPagesRead = 0;
   if (!Number.isFinite(Number(state.commentPagesFailed))) state.commentPagesFailed = 0;
   if (!state.commentSources || typeof state.commentSources !== "object") state.commentSources = {};
+  if (!state.levelsById || typeof state.levelsById !== "object") state.levelsById = {};
+  // Older durable jobs stored only levelsById. Rebuild the stable discovery
+  // order once so incremental reconciliation can safely resume them.
+  if (!Array.isArray(state.levelOrder)) state.levelOrder = Object.keys(state.levelsById);
+  state.levelOrder = state.levelOrder.filter((id) => state.levelsById[id]);
+  if (!Number.isFinite(Number(state.reconcileOffset))) state.reconcileOffset = 0;
+  if (!Number.isFinite(Number(state.reconcileRetryAt))) state.reconcileRetryAt = 0;
   const deadline = Date.now() + CHUNK_BUDGET_MS;
   let detail = "Resuming saved branch scan.";
   let operations = 0;
 
   while (Date.now() < deadline) {
+    // Do not wait for the full comment crawl to finish before adding levels.
+    // Reconcile each batch as soon as enough profiles have yielded discoveries.
+    const pendingDiscovered = state.levelOrder.length - state.reconcileOffset;
+    if (state.phase === "discover" && pendingDiscovered >= RECONCILE_BATCH_SIZE &&
+        Date.now() >= Number(state.reconcileRetryAt || 0)) {
+      const allDiscovered = state.levelOrder.map((id) => state.levelsById[id]).filter(Boolean);
+      const batch = allDiscovered.slice(state.reconcileOffset, state.reconcileOffset + RECONCILE_BATCH_SIZE);
+      try {
+        await reconcileBatch(job, state, batch, deadline);
+        state.reconcileRetryAt = 0;
+        detail = "Added/checked " + state.reconcileOffset + " of " + state.levelOrder.length +
+          " discovered levels while comment discovery continues.";
+        await saveJob(job, state, progressFor(state, "running", detail));
+        operations++;
+        continue;
+      } catch (error) {
+        addWarning(state, "Incremental archive check batch failed and will retry: " + String(error?.message || error));
+        state.reconcileRetryAt = Date.now() + 15000;
+        await saveJob(job, state, progressFor(state, "running", "Archive check temporarily unavailable; continuing discovery and retrying shortly."));
+      }
+    }
+
     if (state.phase === "discover" && state.profileQueue.length) {
       const task = state.profileQueue[0];
       try {
@@ -553,6 +585,7 @@ async function processJob(job) {
           for (const level of result.levels) {
             if (!state.levelsById[level.id]) {
               state.levelsById[level.id] = level;
+              state.levelOrder.push(level.id);
               state.levelsDiscovered++;
             }
             addCommentTask(state, level.id, task.depth);
@@ -619,7 +652,7 @@ async function processJob(job) {
     }
 
     if (state.phase === "reconcile") {
-      const allLevels = Object.values(state.levelsById);
+      const allLevels = state.levelOrder.map((id) => state.levelsById[id]).filter(Boolean);
       if (state.reconcileOffset >= allLevels.length) {
         if (allLevels.length === 0) {
           await saveJob(job, state, progressFor(state, "failed", "No public levels could be discovered."), "failed",
@@ -629,7 +662,7 @@ async function processJob(job) {
         await saveJob(job, state, progressFor(state, "completed", "Branch scan completed."), "completed");
         return { status: "completed", state };
       }
-      const batch = allLevels.slice(state.reconcileOffset, state.reconcileOffset + 12);
+      const batch = allLevels.slice(state.reconcileOffset, state.reconcileOffset + RECONCILE_BATCH_SIZE);
       try {
         await reconcileBatch(job, state, batch, deadline);
         detail = "Checked " + Math.min(state.reconcileOffset, allLevels.length) + " of " + allLevels.length + " discovered levels against Supabase and the Internet Archive.";
@@ -670,6 +703,12 @@ async function runWorker(workerNumber) {
       "; commentPagesRead=" + Number(state.commentPagesRead || 0) +
       "; commentPagesFailed=" + Number(state.commentPagesFailed || 0) +
       "; commentSources=" + JSON.stringify(state.commentSources || {}) +
+      "; added=" + Number(state.summary?.added || 0) +
+      "; duplicates=" + Number(state.summary?.duplicates || 0) +
+      "; alreadyArchived=" + Number(state.summary?.alreadyArchived || 0) +
+      "; deferred=" + Number(state.summary?.deferred || 0) +
+      "; unverified=" + Number(state.summary?.unverified || 0) +
+      "; checked=" + Number(state.reconcileOffset || 0) +
       "; warnings=" + (Array.isArray(state.warnings) ? state.warnings.length : 0) +
       "; warningSamples=" + JSON.stringify((Array.isArray(state.warnings) ? state.warnings : []).slice(0, 5)) + ".");
   } catch (error) {
