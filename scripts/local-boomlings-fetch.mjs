@@ -437,8 +437,10 @@ async function apiRequest(path, token, options = {}) {
   return payload;
 }
 
-async function getQueue(token) {
-  return await apiRequest("/levels/acquisition-queue?limit=" + QUEUE_PAGE_SIZE, token);
+async function getQueue(token, excludedIds = new Set()) {
+  const params = new URLSearchParams({ limit: String(QUEUE_PAGE_SIZE) });
+  if (excludedIds.size) params.set("exclude", [...excludedIds].join(","));
+  return await apiRequest("/levels/acquisition-queue?" + params.toString(), token);
 }
 
 async function markUnavailable(token, id, detail) {
@@ -524,7 +526,7 @@ function parsePollMinutes(argv) {
   return value;
 }
 
-async function processBatch(token, maxLevels, initialQueue) {
+async function processBatch(token, maxLevels, initialQueue, excludedIds) {
   let acquired = 0;
   let unavailable = 0;
   let errors = 0;
@@ -532,7 +534,7 @@ async function processBatch(token, maxLevels, initialQueue) {
   let stopReason = null;
 
   while (requests < maxLevels) {
-    const queue = requests === 0 ? initialQueue : await getQueue(token);
+    const queue = requests === 0 ? initialQueue : await getQueue(token, excludedIds);
     const item = queue.items?.[0];
     if (!item) break;
     const id = String(item.level_id);
@@ -559,9 +561,21 @@ async function processBatch(token, maxLevels, initialQueue) {
       break;
     }
     if (result.kind === "unavailable") {
-      await markUnavailable(token, id, result.reason);
+      const marked = await markUnavailable(token, id, result.reason);
+      excludedIds.add(id);
+      // A server-side write should normally persist a six-hour cooldown. Keep
+      // an in-memory exclusion as well so a failed/no-op update cannot trap
+      // this process in an endless loop on the first queue row.
+      while (excludedIds.size > 100) {
+        const oldest = excludedIds.values().next().value;
+        excludedIds.delete(oldest);
+      }
       unavailable++;
-      console.log("UNAVAILABLE " + id + ": " + result.reason + " (skipped for the retry cooldown)");
+      if (marked.updated) {
+        console.log("UNAVAILABLE " + id + ": " + result.reason + " (database cooldown set; skipped)");
+      } else {
+        console.log("UNAVAILABLE " + id + ": " + result.reason + " (cooldown write was not confirmed; skipped for this session)");
+      }
     } else if (result.kind === "playable") {
       try {
         await savePlayableLevel(token, item, result);
@@ -611,6 +625,7 @@ async function main() {
   }
 
   let catalogueDisabled = noDiscover;
+  const excludedUnavailableIds = new Set();
   while (true) {
     if (discover && !catalogueDisabled) {
       const state = await readDiscoveryState();
@@ -623,7 +638,7 @@ async function main() {
         }
       }
     }
-    const initial = await getQueue(token);
+    const initial = await getQueue(token, excludedUnavailableIds);
     if (!Array.isArray(initial.items)) throw new Error("Archive API did not return an acquisition queue.");
     if (!initial.items.length) {
       if (!watch) {
@@ -637,7 +652,7 @@ async function main() {
 
     console.log("Eligible missing-data levels:", initial.eligibleCount ?? initial.items.length);
     console.log("Maximum this batch:", maxLevels);
-    const summary = await processBatch(token, maxLevels, initial);
+    const summary = await processBatch(token, maxLevels, initial, excludedUnavailableIds);
     if (summary.stopReason) {
       console.error("Acquisition stopped: " + summary.stopReason);
       break;
