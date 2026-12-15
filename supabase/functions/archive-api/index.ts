@@ -239,14 +239,21 @@ Deno.serve(async(req)=>{
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
   try{
    const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit")||25)||25));
+   const excludeRaw=url.searchParams.get("exclude")||"";
+   const excludeIds=excludeRaw?excludeRaw.split(","):[];
+   if(excludeIds.length>100||excludeIds.some(id=>!/^[0-9]{1,12}$/.test(id))){
+    return reply({error:"The acquisition exclusion list is invalid or too large."},400);
+   }
    const cutoff=Date.now()-6*60*60*1000;
-   const {data,count,error}=await db.from("levels")
+   let query=db.from("levels")
     .select("level_id,title,likes,submitted_at,metadata_json,last_checked_at,last_error",{count:"exact"})
     .eq("status","pending").is("level_data",null)
-    .or("last_checked_at.is.null,last_checked_at.lt."+cutoff)
+    .or("last_checked_at.is.null,last_checked_at.lt."+cutoff);
+   if(excludeIds.length)query=query.not("level_id","in","("+[...new Set(excludeIds)].join(",")+")");
+   const {data,count,error}=await query
     .order("submitted_at",{ascending:true}).order("level_id",{ascending:true}).limit(limit);
    if(error)throw error;
-   return reply({ok:true,eligibleCount:count||0,items:data||[],retryCooldownHours:6});
+   return reply({ok:true,eligibleCount:count||0,items:data||[],retryCooldownHours:6,sessionExcluded:excludeIds.length});
   }catch(e){console.error("acquisition queue",e);return reply({ok:false,error:"Could not read the acquisition queue: "+String(e?.message||e).slice(0,220)},503)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/manual-pending")){
