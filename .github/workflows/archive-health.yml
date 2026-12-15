@@ -175,6 +175,29 @@ jobs:
             exit 1
           fi
           echo "Unauthenticated playable-data import correctly rejected with HTTP 401."
+      - name: Verify archived-item search finds a known GDLA upload
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          response="$(curl --fail-with-body --silent --show-error \
+            -H "apikey: $SUPABASE_SECRET_KEY" \
+            "${SUPABASE_URL%/}/functions/v1/archive-api/archive/search?q=77240636")"
+          echo "$response" | node -e '
+            let s="";
+            process.stdin.on("data", d => s += d);
+            process.stdin.on("end", () => {
+              const x=JSON.parse(s);
+              const expected="gd-level-archive-77240636";
+              if (x.ok !== true || !Array.isArray(x.items) ||
+                  !x.items.some(item => item.identifier === expected)) {
+                console.error("GDLA archive search did not return the known archived level:", x);
+                process.exit(1);
+              }
+              console.log("GDLA archive search healthy; found known item " + expected + ".");
+            });
+          '
       - name: Verify the new local acquisition API is owner-only
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
