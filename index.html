@@ -102,7 +102,8 @@ function formatLatestServerProcess(job){
  ];
  if(job.type==="branch_scan"){
   lines.push("Progress: "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels discovered · "+(p.levelsChecked||0)+" checked · "+(p.commentsScanned||0)+" commenters");
-  lines.push("Results so far: "+(summary.added||0)+" metadata entries added to pending queue · "+(summary.duplicates||0)+" database duplicates · "+(summary.alreadyArchived||0)+" already archived · "+(summary.deferred||0)+" deferred · "+(summary.unverified||0)+" unverified");
+  const resultLabel=job.status==="completed"||job.status==="failed"?"Results: ":"Results so far: ";
+  lines.push(resultLabel+(summary.added||0)+" metadata entries added to pending queue · "+(summary.duplicates||0)+" database duplicates · "+(summary.alreadyArchived||0)+" already archived · "+(summary.deferred||0)+" deferred · "+(summary.unverified||0)+" unverified");
   lines.push("Comments: "+(p.commentPagesRead||0)+" pages read · "+(p.commentPagesFailed||0)+" failed · "+Object.entries(p.commentSources||{}).map(([source,count])=>source+" "+count).join(", "));
  }else{
   lines.push("Progress: "+(p.inputsProcessed||0)+"/"+(p.inputsTotal||0)+" inputs · "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels discovered");
@@ -111,9 +112,6 @@ function formatLatestServerProcess(job){
   }
  }
  if(p.detail)lines.push("Details: "+p.detail);
- if(job.status==="completed"||job.status==="failed"){
-  lines.push("Results: "+(summary.added||0)+" added · "+(summary.duplicates||0)+" duplicates · "+(summary.alreadyArchived||0)+" already archived · "+(summary.deferred||0)+" deferred");
- }
  if(job.error)lines.push("Error: "+job.error);
  if(Array.isArray(p.warnings)&&p.warnings.length)lines.push("Warnings: "+p.warnings.slice(0,5).join(" | "));
  if(job.status==="queued"||job.status==="running")lines.push("This job continues on the server when the page is closed.");
@@ -380,7 +378,7 @@ function formatBranchJob(job){
   (Object.keys(p.commentSources||{}).length?" ("+Object.entries(p.commentSources).map(([source,count])=>source+": "+count).join(", ")+")":"");
  const detail=p.detail||"";
  const checked=(p.levelsChecked||0)+" checked";
- const totals=" Results so far: "+(summary.added||0)+" metadata entries added to pending queue · "+(summary.duplicates||0)+" database duplicates · "+
+ const totals=(job.status==="completed"||job.status==="failed"?" Final results: ":" Results so far: ")+(summary.added||0)+" metadata entries added to pending queue · "+(summary.duplicates||0)+" database duplicates · "+
   (summary.alreadyArchived||0)+" already archived · "+(summary.deferred||0)+" deferred · "+
   (summary.unverified||0)+" unverified.";
  return "Background scan "+job.status+". "+counts+". "+checked+". "+commentStats+". "+detail+totals+
