@@ -259,8 +259,25 @@ async function fetchCommentPage(levelID, page) {
   }
 
   try {
-    const data = await gdb("/comments/" + encodeURIComponent(levelID) +
-      "?page=" + page + "&count=" + COMMENT_PAGE_SIZE);
+    const response = await fetch("https://gdbrowser.com/api/comments/" + encodeURIComponent(levelID) +
+      "?page=" + page + "&count=" + COMMENT_PAGE_SIZE, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(20000),
+      });
+    // GDBrowser explicitly uses HTTP 204 with an empty body when a level has
+    // no comments. This is a successful empty page, not a JSON parse failure.
+    if (response.status === 204) {
+      return { commenters: [], hasMore: false, returned: 0, source: "GDBrowser" };
+    }
+    const responseText = await response.text();
+    if (!response.ok) {
+      throw new Error("GDBrowser comments endpoint returned HTTP " + response.status +
+        (responseText.trim() ? " (" + responseText.trim().slice(0, 100) + ")" : "") + ".");
+    }
+    if (!responseText.trim()) throw new Error("GDBrowser comments endpoint returned an empty non-204 response.");
+    let data;
+    try { data = JSON.parse(responseText); }
+    catch { throw new Error("GDBrowser comments endpoint returned invalid JSON."); }
     const raw = Array.isArray(data) ? data
       : Array.isArray(data?.comments) ? data.comments
       : Array.isArray(data?.data) ? data.data
