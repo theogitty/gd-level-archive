@@ -330,6 +330,9 @@ function emptyState(profiles) {
     profilesScanned: 0,
     levelsDiscovered: 0,
     commentsScanned: 0,
+    commentPagesRead: 0,
+    commentPagesFailed: 0,
+    commentSources: {},
     warnings: [],
     reconcileOffset: 0,
     summary: { added: 0, duplicates: 0, alreadyArchived: 0, deferred: 0, unverified: 0 },
@@ -361,6 +364,9 @@ function progressFor(state, status, detail = "") {
     profilesScanned: state.profilesScanned,
     levelsDiscovered: Object.keys(state.levelsById).length,
     commentsScanned: state.commentsScanned,
+    commentPagesRead: Number(state.commentPagesRead || 0),
+    commentPagesFailed: Number(state.commentPagesFailed || 0),
+    commentSources: state.commentSources || {},
     queuedProfiles: state.profileQueue.length,
     queuedCommentPages: state.commentQueue.length,
     warnings: state.warnings.slice(0, 10),
@@ -527,6 +533,9 @@ async function reconcileBatch(job, state, entries, deadline) {
 async function processJob(job) {
   const state = job.state_json && typeof job.state_json === "object"
     ? job.state_json : emptyState(job.requested_profiles || []);
+  if (!Number.isFinite(Number(state.commentPagesRead))) state.commentPagesRead = 0;
+  if (!Number.isFinite(Number(state.commentPagesFailed))) state.commentPagesFailed = 0;
+  if (!state.commentSources || typeof state.commentSources !== "object") state.commentSources = {};
   const deadline = Date.now() + CHUNK_BUDGET_MS;
   let detail = "Resuming saved branch scan.";
   let operations = 0;
@@ -568,6 +577,9 @@ async function processJob(job) {
         const page = await fetchCommentPage(task.id, task.page);
         state.commentQueue.shift();
         state.commentsScanned += page.commenters.length;
+        state.commentPagesRead++;
+        const source = String(page.source || "unknown");
+        state.commentSources[source] = Number(state.commentSources[source] || 0) + 1;
         if (task.depth < MAX_DEPTH) {
           for (const commenter of page.commenters) {
             if (commenter.username) addProfileTask(state, { kind: "profile", name: commenter.username }, task.depth + 1);
@@ -586,8 +598,12 @@ async function processJob(job) {
         detail = "Read comments page " + (task.page + 1) + " for level " + task.id + ".";
       } catch (error) {
         state.commentQueue.shift();
-        if (task.attempts < 2) state.commentQueue.push({ ...task, attempts: task.attempts + 1 });
-        else addWarning(state, "Comments unavailable for level " + task.id + ": " + String(error?.message || error));
+        if (task.attempts < 2) {
+          state.commentQueue.push({ ...task, attempts: task.attempts + 1 });
+        } else {
+          state.commentPagesFailed++;
+          addWarning(state, "Comments unavailable for level " + task.id + ": " + String(error?.message || error));
+        }
         detail = "Retried a comment page after an upstream error.";
       }
       await saveJob(job, state, progressFor(state, "running", detail));
@@ -651,6 +667,9 @@ async function runWorker(workerNumber) {
       "; profiles=" + Number(state.profilesScanned || 0) +
       "; levels=" + Number(state.levelsDiscovered || 0) +
       "; comments=" + Number(state.commentsScanned || 0) +
+      "; commentPagesRead=" + Number(state.commentPagesRead || 0) +
+      "; commentPagesFailed=" + Number(state.commentPagesFailed || 0) +
+      "; commentSources=" + JSON.stringify(state.commentSources || {}) +
       "; warnings=" + (Array.isArray(state.warnings) ? state.warnings.length : 0) +
       "; warningSamples=" + JSON.stringify((Array.isArray(state.warnings) ? state.warnings : []).slice(0, 5)) + ".");
   } catch (error) {
