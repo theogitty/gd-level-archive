@@ -203,25 +203,33 @@ Deno.serve(async(req)=>{
    // Boomlings can reject requests originating from server networks. Fall back
    // to GDBrowser's public comments endpoint when that happens.
    try{
-    const data=await gdb("/comments/"+encodeURIComponent(id)+"?page="+page+"&count=20");
-    const raw=Array.isArray(data)?data:
-     Array.isArray(data?.comments)?data.comments:
-     Array.isArray(data?.data)?data.data:
-     Array.isArray(data?.results)?data.results:[];
-    const byIdentity=new Map<string,any>();
-    for(const comment of raw){
-     if(!comment||typeof comment!=="object")continue;
-     const commenter={
-      username:String(comment.username||comment.name||comment.user?.username||"").trim().slice(0,100),
-      playerID:String(comment.playerID||comment.playerId||comment.userID||comment.user?.playerID||""),
-      accountID:String(comment.accountID||comment.accountId||comment.user?.accountID||"").split("#",1)[0]
-     };
-     if(!commenter.username&&!/^[0-9]{1,12}$/.test(commenter.accountID))continue;
-     const key=commenter.accountID||commenter.playerID||commenter.username.toLowerCase();
-     if(!byIdentity.has(key))byIdentity.set(key,commenter);
-    }
-    const commenters=[...byIdentity.values()];
-    return reply({ok:true,levelID:id,page,commenters,returned:raw.length,hasMore:raw.length>=20,source:"GDBrowser"});
+     const response=await fetch("https://gdbrowser.com/api/comments/"+encodeURIComponent(id)+"?page="+page+"&count=20",{
+      headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
+     });
+     // GDBrowser returns HTTP 204 with no body when a level has no comments.
+     if(response.status===204)return reply({ok:true,levelID:id,page,commenters:[],returned:0,hasMore:false,source:"GDBrowser"});
+     const responseText=await response.text();
+     if(!response.ok)throw Error("GDBrowser comments endpoint returned HTTP "+response.status+(responseText.trim()?" ("+responseText.trim().slice(0,100)+")":"")+".");
+     if(!responseText.trim())throw Error("GDBrowser comments endpoint returned an empty non-204 response.");
+     let data:any;try{data=JSON.parse(responseText)}catch{throw Error("GDBrowser comments endpoint returned invalid JSON.")};
+     const raw=Array.isArray(data)?data:
+      Array.isArray(data?.comments)?data.comments:
+      Array.isArray(data?.data)?data.data:
+      Array.isArray(data?.results)?data.results:[];
+     const byIdentity=new Map<string,any>();
+     for(const comment of raw){
+      if(!comment||typeof comment!=="object")continue;
+      const commenter={
+       username:String(comment.username||comment.name||comment.user?.username||"").trim().slice(0,100),
+       playerID:String(comment.playerID||comment.playerId||comment.userID||comment.user?.playerID||""),
+       accountID:String(comment.accountID||comment.accountId||comment.user?.accountID||"").split("#",1)[0]
+      };
+      if(!commenter.username&&!/^[0-9]{1,12}$/.test(commenter.accountID))continue;
+      const key=commenter.accountID||commenter.playerID||commenter.username.toLowerCase();
+      if(!byIdentity.has(key))byIdentity.set(key,commenter);
+     }
+     const commenters=[...byIdentity.values()];
+     return reply({ok:true,levelID:id,page,commenters,returned:raw.length,hasMore:raw.length>=20,source:"GDBrowser"});
    }catch(fallbackError){
     throw Error("Boomlings comment lookup failed ("+String(primaryError?.message||primaryError)+"); GDBrowser fallback failed ("+String(fallbackError?.message||fallbackError)+").");
    }
