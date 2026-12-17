@@ -1,0 +1,72 @@
+name: Trigger Railway GDLA acquisition
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      max_levels:
+        description: "Maximum playable downloads in this run (start with 1)"
+        required: true
+        default: "1"
+        type: choice
+        options:
+          - "1"
+          - "5"
+          - "10"
+      discover:
+        description: "Run public catalogue discovery when its 30-minute interval is due"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gdla-railway-acquisition-trigger
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    if: vars.RAILWAY_ACQUISITION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate required GitHub secrets
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+          TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
+        run: |
+          test -n "$WORKER_URL" || { echo "Missing repository secret RAILWAY_WORKER_URL"; exit 1; }
+          test -n "$TRIGGER_SECRET" || { echo "Missing repository secret RAILWAY_TRIGGER_SECRET"; exit 1; }
+
+      - name: Trigger one bounded Railway batch
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+          TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
+          MAX_LEVELS: ${{ github.event.inputs.max_levels || '5' }}
+          DISCOVER: ${{ github.event_name == 'schedule' || github.event.inputs.discover == 'true' }}
+        run: |
+          node --input-type=module <<'NODE'
+          const base = String(process.env.WORKER_URL || "").replace(/\/+$/, "");
+          if (!base.startsWith("https://")) throw new Error("RAILWAY_WORKER_URL must be an https:// Railway domain.");
+          const maxLevels = Number(process.env.MAX_LEVELS || "5");
+          const discover = String(process.env.DISCOVER || "true") === "true";
+          const response = await fetch(base + "/run", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-gdla-trigger-token": process.env.TRIGGER_SECRET
+            },
+            body: JSON.stringify({ maxLevels, discover }),
+            signal: AbortSignal.timeout(20_000)
+          });
+          const text = await response.text();
+          let payload;
+          try { payload = text ? JSON.parse(text) : {}; } catch { payload = { response: text.slice(0, 500) }; }
+          if (response.status !== 202) {
+            throw new Error("Railway trigger failed with HTTP " + response.status + ": " + JSON.stringify(payload));
+          }
+          console.log(JSON.stringify(payload));
+          NODE
