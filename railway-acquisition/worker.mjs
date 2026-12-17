@@ -1,10 +1,9 @@
-// Local, sequential Geometry Dash level acquisition worker.
-// Run this only from a network that successfully passes probe-boomlings-access.mjs.
-// The existing owner passphrase is requested interactively and is never logged or stored.
+// Railway adaptation of GDLA's sequential official Boomlings acquisition worker.
+// The existing owner secret is supplied only through GDLA_ADMIN_TOKEN and is never logged.
 import { createHash } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { Buffer } from "node:buffer";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const BOOMLINGS_URL = "https://www.boomlings.com/database/downloadGJLevel22.php";
@@ -15,7 +14,7 @@ const ARCHIVE_API = "https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archi
 const REQUEST_DELAY_MS = 5_000;
 const CATALOGUE_DELAY_MS = 3_000;
 const DISCOVERY_INTERVAL_MS = 30 * 60 * 1_000;
-const STATE_DIRECTORY = resolve(process.env.GDLA_STATE_DIR || resolve(process.cwd(), "data"));
+const STATE_DIRECTORY = resolve(process.env.GDLA_STATE_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || resolve(process.cwd(), "data"));
 const DISCOVERY_STATE_PATH = resolve(STATE_DIRECTORY, "gdla-discovery-state.json");
 const CATALOGUE_SORTS = [
   { type: 4, name: "recent", keepScanning: true },
@@ -39,7 +38,6 @@ const CATALOGUE_SORTS = [
   { type: 34, name: "past-event-history" },
 ];
 const QUEUE_PAGE_SIZE = 50;
-const DEFAULT_MAX_LEVELS = 100;
 const MAX_RAW_LEVEL_BYTES = 32 * 1024 * 1024;
 
 function parsePairs(section, separator = ":") {
@@ -163,13 +161,14 @@ async function fetchCataloguePage(sort, page) {
         redirect: "follow",
         signal: AbortSignal.timeout(30_000),
       });
+      const responseText = await response.text();
       if ((response.status === 408 || response.status === 425 || response.status >= 500) && attempt < 2) {
         const backoff = 5_000 * (attempt + 1);
         console.warn("Catalogue endpoint temporary HTTP " + response.status + "; retrying in " + backoff + " ms.");
         await new Promise((resolve) => setTimeout(resolve, backoff));
         continue;
       }
-      return parseCatalogueResponse(await response.text(), response.status, sort);
+      return parseCatalogueResponse(responseText, response.status, sort);
     } catch (error) {
       if (attempt === 2) throw error;
       const backoff = 5_000 * (attempt + 1);
@@ -190,7 +189,9 @@ async function readDiscoveryState() {
 
 async function writeDiscoveryState(state) {
   await mkdir(STATE_DIRECTORY, { recursive: true });
-  await writeFile(DISCOVERY_STATE_PATH, JSON.stringify(state, null, 2) + "\n", "utf8");
+  const temporaryPath = DISCOVERY_STATE_PATH + ".tmp-" + process.pid;
+  await writeFile(temporaryPath, JSON.stringify(state, null, 2) + "\n", "utf8");
+  await rename(temporaryPath, DISCOVERY_STATE_PATH);
 }
 
 function nextCataloguePage(sort, progress, result, currentPage) {
@@ -208,7 +209,7 @@ async function sendDiscoveredRecords(token, records) {
   return await apiRequest("/levels/acquisition-discover", token, {
     method: "POST",
     body: JSON.stringify({ levels: records }),
-    signal: AbortSignal.timeout(60_000),
+    timeoutMs: 60_000,
   });
 }
 
@@ -389,16 +390,6 @@ function parseBoomlingsResponse(responseText, httpStatus, requestedId) {
   };
 }
 
-function parseMax(argv) {
-  const index = argv.indexOf("--max");
-  if (index === -1) return DEFAULT_MAX_LEVELS;
-  const value = Number(argv[index + 1]);
-  if (!Number.isSafeInteger(value) || value < 1 || value > 1000) {
-    throw new Error("--max must be an integer from 1 to 1000.");
-  }
-  return value;
-}
-
 async function apiRequest(path, token, options = {}) {
   const { timeoutMs = 45_000, ...fetchOptions } = options;
   let lastError;
@@ -487,13 +478,14 @@ async function downloadLevel(id) {
         redirect: "follow",
         signal: AbortSignal.timeout(30_000),
       });
+      const responseText = await response.text();
       if ((response.status === 408 || response.status === 425 || response.status >= 500) && attempt < 2) {
         const backoff = 10_000 * (attempt + 1);
         console.warn("Boomlings temporary HTTP " + response.status + "; retrying in " + backoff + " ms.");
         await new Promise((resolve) => setTimeout(resolve, backoff));
         continue;
       }
-      return { status: response.status, text: await response.text() };
+      return { status: response.status, text: responseText };
     } catch (error) {
       if (attempt === 2) throw error;
       const backoff = 10_000 * (attempt + 1);
@@ -534,16 +526,6 @@ function selfTest() {
     throw new Error("Self-test failed: catalogue parsing: " + JSON.stringify(catalogue));
   }
   console.log("SELF-TEST PASSED: response parsing, gzip decode, ID matching, hash1 validation and stop conditions.");
-}
-
-function parsePollMinutes(argv) {
-  const index = argv.indexOf("--poll-minutes");
-  if (index === -1) return 15;
-  const value = Number(argv[index + 1]);
-  if (!Number.isSafeInteger(value) || value < 1 || value > 360) {
-    throw new Error("--poll-minutes must be an integer from 1 to 360.");
-  }
-  return value;
 }
 
 async function processBatch(token, maxLevels, initialQueue, excludedIds) {
