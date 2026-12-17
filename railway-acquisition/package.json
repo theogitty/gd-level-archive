@@ -8,6 +8,6 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node worker.mjs --self-test"
+    "test": "node worker.mjs --self-test && node test-server.mjs"
   }
 }
