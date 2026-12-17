@@ -36,7 +36,7 @@ maxLevels must be between 1 and 10. Normal scheduled batches use five. Catalogue
 1. Create a separate Railway service from the railway-acquisition-worker GitHub branch.
 2. Set Root Directory to /railway-acquisition.
 3. Set the start command to npm start (normally detected automatically).
-4. Attach one persistent Volume and set its mount path to /app/data.
+4. Attach one persistent Volume and set its mount path to /app/data. Keep the service at one replica; the worker's concurrency lock is process-local.
 5. Add these private service variables:
    - GDLA_ADMIN_TOKEN: copy the existing Supabase Edge Function secret named MANUAL_UPLOAD_SECRET. Do not use the Supabase database/service-role key.
    - GDLA_TRIGGER_SECRET: a newly generated random secret (at least 32 random bytes).
@@ -75,4 +75,4 @@ The variable is an explicit kill switch. Until it is exactly true, the scheduled
 
 Railway Free currently includes one 0.5 GB volume and $5/month of resource usage, with no credit card required. The service is event-triggered and should become idle after each bounded batch, allowing it to sleep. CPU, memory, egress and volume storage all count toward the monthly usage allowance. When the allowance runs out, services stop rather than requiring an automatic paid upgrade. Check Railway's current plan/usage page before switching from Trial to Free.
 
-The volume stores only compact catalogue cursor JSON, not downloaded level data. Supabase remains the durable store for all queue rows and playable data.
+The volume stores only compact catalogue cursor JSON, not downloaded level data. Supabase remains the durable store for all queue rows and playable data. Railway currently documents that volumes created on Trial accounts can be deleted 30 days after the Trial expires; if that happens, create a new Free-plan volume at the same mount path. Some catalogue pages may be rescanned, but existing queue rows and imported playable data remain in Supabase.
