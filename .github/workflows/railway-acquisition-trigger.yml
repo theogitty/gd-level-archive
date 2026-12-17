@@ -46,7 +46,7 @@ jobs:
           WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
           TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
           MAX_LEVELS: ${{ github.event.inputs.max_levels || '5' }}
-          DISCOVER: ${{ github.event.inputs.discover || 'true' }}
+          DISCOVER: ${{ github.event_name == 'schedule' || github.event.inputs.discover == 'true' }}
         run: |
           node --input-type=module <<'NODE'
           const base = String(process.env.WORKER_URL || "").replace(/\/+$/, "");
