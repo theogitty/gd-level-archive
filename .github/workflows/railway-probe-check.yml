@@ -1,0 +1,31 @@
+name: Railway network probe checks
+
+on:
+  push:
+    branches: [railway-network-probe]
+    paths:
+      - "railway-probe/**"
+      - ".github/workflows/railway-probe-check.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "railway-probe/**"
+      - ".github/workflows/railway-probe-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate Node.js probe syntax
+        working-directory: railway-probe
+        run: node --check server.mjs
+      - name: Validate package manifest
+        working-directory: railway-probe
+        run: node -e "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')); console.log('package.json is valid JSON')"
