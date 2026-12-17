@@ -56,9 +56,14 @@ After merging the accompanying workflow into main, add two repository Actions se
 - RAILWAY_TRIGGER_SECRET: the exact same value as Railway's GDLA_TRIGGER_SECRET.
 
 Then add this repository Actions variable:
+
 - RAILWAY_ACQUISITION_ENABLED = true
 
-The variable is an explicit kill switch. Until it is exactly true, the scheduled and manual trigger workflow is skipped. The schedule requests one batch every 15 minutes. A manual test can use max_levels=1 and discover=false.
+This master switch enables manual workflow runs. Scheduled runs remain disabled until you also add:
+
+- RAILWAY_ACQUISITION_SCHEDULE_ENABLED = true
+
+After the one-level manual test succeeds, add the second variable to enable one batch every 15 minutes. Set RAILWAY_ACQUISITION_ENABLED to false (or remove it) to disable both manual and scheduled triggers. A manual test uses max_levels=1 and discover=false.
 
 ## Recommended first live test
 
