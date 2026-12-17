@@ -42,7 +42,8 @@ maxLevels must be between 1 and 10. Normal scheduled batches use five. Catalogue
    - GDLA_TRIGGER_SECRET: a newly generated random secret (at least 32 random bytes).
    - MAX_LEVELS_PER_RUN: 5 (maximum allowed is 10).
    - CATALOG_PAGES_PER_SORT: 1 (allowed values are 1 or 2).
-   - GDLA_STATE_DIR: /app/data.
+
+The worker automatically uses Railway's RAILWAY_VOLUME_MOUNT_PATH variable for its progress file, so you do not need to define GDLA_STATE_DIR.
 6. Generate a Railway public domain. Railway injects PORT automatically.
 7. Confirm GET /health reports adminTokenConfigured: true, triggerTokenConfigured: true and persistentVolumeAttached: true.
 
