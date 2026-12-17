@@ -400,18 +400,19 @@ function parseMax(argv) {
 }
 
 async function apiRequest(path, token, options = {}) {
+  const { timeoutMs = 45_000, ...fetchOptions } = options;
   let lastError;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const response = await fetch(ARCHIVE_API + path, {
-        ...options,
+        ...fetchOptions,
         headers: {
           "x-archive-admin-token": token,
           accept: "application/json",
           ...(options.body ? { "content-type": "application/json" } : {}),
           ...(options.headers || {}),
         },
-        signal: options.signal || AbortSignal.timeout(45_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const text = await response.text();
       const retryableStatus = response.status === 408 || response.status === 425 ||
@@ -467,7 +468,7 @@ async function savePlayableLevel(token, item, parsed) {
       hash1: parsed.hash1,
       source: "official-boomlings-downloadGJLevel22",
     }),
-    signal: AbortSignal.timeout(90_000),
+    timeoutMs: 90_000,
   });
 }
 
