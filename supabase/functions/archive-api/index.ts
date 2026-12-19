@@ -91,36 +91,99 @@ Deno.serve(async(req)=>{
  }
 
 
+ if(req.method==="GET"&&path.endsWith("/archive/level")){
+  try{
+   if(!await publicRateAllowed(req))return reply({error:"Level-detail rate limit reached. Wait a minute and try again."},429);
+   const id=String(url.searchParams.get("id")||"").trim();
+   if(!/^[0-9]{1,12}$/.test(id))return reply({error:"A numeric Geometry Dash level ID is required."},400);
+   const identifier="gd-level-archive-"+id;
+   const response=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{
+    headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
+   });
+   if(response.status===404)return reply({ok:true,found:false,id,identifier,versions:[]});
+   if(!response.ok)throw Error("Internet Archive metadata returned HTTP "+response.status+".");
+   const data=await response.json();
+   if(data?.is_dark===true||Number(data?.is_dark)===1)return reply({ok:false,error:"This Internet Archive item is dark or restricted; its versions cannot be displayed."},403);
+   if(!data||Array.isArray(data)||typeof data!=="object"||!Array.isArray(data.files)){
+    if(data&&typeof data==="object"&&!Array.isArray(data)&&Object.keys(data).length===0)return reply({ok:true,found:false,id,identifier,versions:[]});
+    throw Error("Internet Archive returned an unverifiable item record.");
+   }
+   const versionPattern=new RegExp("(?:^|-)"+id+"(?:-v([2-9][0-9]*))?\\.gdlvl$","i");
+   const versions=data.files.flatMap((item:any)=>{
+    if(typeof item?.name!=="string")return [];
+    const match=item.name.match(versionPattern);
+    if(!match&&item.name!==id+".gdlvl")return [];
+    const version=match?(match[1]?Number(match[1]):1):1;
+    return [{
+     version,name:item.name,size:Number(item.size||0),
+     modifiedAt:item.mtime?new Date(Number(item.mtime)*1000).toISOString():null,
+     downloadUrl:"https://archive.org/download/"+encodeURIComponent(identifier)+"/"+encodeURIComponent(item.name)
+    }];
+   }).sort((a:any,b:any)=>a.version-b.version||(a.modifiedAt||"").localeCompare(b.modifiedAt||"")||a.name.localeCompare(b.name));
+   return reply({
+    ok:true,found:versions.length>0,id,identifier,
+    title:String(data.metadata?.title||identifier),
+    description:String(data.metadata?.description||""),
+    creator:String(data.metadata?.creator||""),
+    date:String(data.metadata?.date||""),
+    itemUrl:"https://archive.org/details/"+encodeURIComponent(identifier),
+    totalVersions:versions.length,
+    latestVersion:versions.length?versions[versions.length-1].version:null,
+    versions
+   });
+  }catch(e){console.error("archive level detail",e);return reply({ok:false,error:"Could not load this level's Internet Archive versions: "+String(e?.message||e).slice(0,200)},502)}
+ }
+
  if(req.method==="GET"&&path.endsWith("/archive/search")){
   try{
    if(!await publicRateAllowed(req))return reply({error:"Search rate limit reached. Wait a minute and try again."},429);
    const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,120);
    if(rawQuery.length<2)return reply({error:"Enter at least two characters to search the Internet Archive profile."},400);
    const page=Math.min(400,Math.max(1,Number(url.searchParams.get("page")||1)||1));
-   const slash=String.fromCharCode(92);
-   const escaped=rawQuery.split(slash).join(slash+slash).split('"').join(slash+'"');
+
+   // Numeric ID searches use the authoritative item metadata endpoint instead
+   // of the eventually-consistent Advanced Search index.
+   if(/^[0-9]{1,12}$/.test(rawQuery)){
+    const identifier="gd-level-archive-"+rawQuery;
+    const response=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{
+     headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
+    });
+    if(response.status===404)return reply({ok:true,total:0,page,items:[]});
+    if(!response.ok)throw Error("Internet Archive item lookup returned HTTP "+response.status+".");
+    const item=await response.json();
+    if(item?.is_dark===true||Number(item?.is_dark)===1)throw Error("The matching Internet Archive item is dark or restricted.");
+    const files=Array.isArray(item?.files)?item.files:[];
+    const hasLevelFile=files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[2-9][0-9]*)?\\.gdlvl$","i").test(f.name));
+    if(!hasLevelFile)return reply({ok:true,total:0,page,items:[]});
+    return reply({ok:true,total:1,page,items:[{
+     identifier,title:String(item.metadata?.title||identifier),description:String(item.metadata?.description||""),
+     creator:String(item.metadata?.creator||""),date:String(item.metadata?.date||""),
+     downloads:Number(item.metadata?.downloads||0),url:"https://archive.org/details/"+encodeURIComponent(identifier)
+    }]});
+   }
+
+   // Quote the user's input and escape Lucene/Solr operators so names containing
+   // punctuation cannot break the Advanced Search query.
+   const escaped=rawQuery.replace(/([+\\-!(){}\\[\\]^"~*?:\\/])/g,"\\\\$1");
    const phrase='"'+escaped+'"';
-   const query=/^[0-9]{1,12}$/.test(rawQuery)
-    ?'_uploader_useritem:@gd_level_archive_ AND identifier:"gd-level-archive-'+rawQuery+'"'
-    :'_uploader_useritem:@gd_level_archive_ AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
+   const query='_uploader_useritem:@gd_level_archive_ AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
    const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
    for(const field of ["identifier","title","description","creator","date","downloads"])params.append("fl[]",field);
-   const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
+   const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{
+    headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
+   });
    if(!response.ok)throw Error("Internet Archive search returned HTTP "+response.status+".");
    const result=await response.json();
    const docs=Array.isArray(result?.response?.docs)?result.response.docs:[];
-   return reply({ok:true,total:Number(result?.response?.numFound||0),page,items:docs.map((item:any)=>({
-    identifier:String(item.identifier||""),
-    title:String(item.title||item.identifier||"Untitled level"),
-    description:String(item.description||""),
-    creator:String(item.creator||""),
-    date:String(item.date||""),
+   const items=docs.filter((item:any)=>/^gd-level-archive-[0-9]{1,12}$/.test(String(item.identifier||""))).map((item:any)=>({
+    identifier:String(item.identifier||""),title:String(item.title||item.identifier||"Untitled level"),
+    description:String(item.description||""),creator:String(item.creator||""),date:String(item.date||""),
     downloads:Number(item.downloads||0),
     url:"https://archive.org/details/"+encodeURIComponent(String(item.identifier||""))
-   }))});
+   }));
+   return reply({ok:true,total:Number(result?.response?.numFound||0),page,items});
   }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String(e?.message||e).slice(0,200)},502)}
  }
-
 
  if(req.method==="GET"&&path.endsWith("/jobs/latest")){
   try{
