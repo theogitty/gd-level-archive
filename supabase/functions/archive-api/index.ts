@@ -516,7 +516,7 @@ Deno.serve(async(req)=>{
    const state={
     phase:"discover",requesterHash,inputQueue:items.map(item=>({item,attempts:0})),currentProfile:null,
     inputsProcessed:0,inputsTotal:items.length,profilesScanned:0,levelsDiscovered:0,warnings:[],
-    summary:{added:0,duplicates:0,alreadyArchived:0,deferred:0,unverified:0}
+    summary:{added:0,duplicates:0,alreadyArchived:0,updateChecksQueued:0,deferred:0,unverified:0}
    };
    const progress={
     phase:"discover",inputsProcessed:0,inputsTotal:items.length,profilesScanned:0,levelsDiscovered:0,
