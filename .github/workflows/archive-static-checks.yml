@@ -45,6 +45,8 @@ jobs:
         run: |
           node --check scripts/restore-archived-level-data.mjs
           node scripts/restore-archived-level-data.mjs --self-test
+      - name: Test archived version comparison and naming
+        run: node scripts/test-archive-version-utils.mjs
       - name: Test synthetic .gdlvl serialization
         run: node scripts/test-gdlvl-format.mjs
       - name: Check frontend JavaScript syntax
