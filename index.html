@@ -350,7 +350,7 @@ function formatSubmissionJob(job){
  const p=job.progress||{},summary=p.summary||{};
  const progress=(p.inputsProcessed||0)+"/"+(p.inputsTotal||0)+" inputs · "+(p.profilesScanned||0)+" profiles · "+(p.levelsDiscovered||0)+" levels discovered";
  const totals=job.status==="completed"||job.status==="failed"
-  ?" Added "+(summary.added||0)+", skipped "+(summary.duplicates||0)+" known levels, already archived "+(summary.alreadyArchived||0)+", deferred "+(summary.deferred||0)+".":"";
+  ?" Added "+(summary.added||0)+", skipped "+(summary.duplicates||0)+" known levels, already archived "+(summary.alreadyArchived||0)+", queued "+(summary.updateChecksQueued||0)+" archived update check(s), deferred "+(summary.deferred||0)+".":"";
  return "Server-side submission "+job.status+". "+progress+". "+(p.detail||"")+totals+
   (Array.isArray(p.warnings)&&p.warnings.length?" Warnings: "+p.warnings.slice(0,3).join(" | "):"")+(job.error?" Error: "+job.error:"");
 }
