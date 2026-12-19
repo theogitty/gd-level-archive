@@ -193,7 +193,7 @@ async function archiveMetadata(id) {
 }
 async function existingLevelRows(ids) {
   if (!ids.length) return [];
-  const params = query({ select: "level_id,status,submitted_at", level_id: "in.(" + ids.join(",") + ")" });
+  const params = query({ select: "level_id,status,submitted_at,metadata_json", level_id: "in.(" + ids.join(",") + ")" });
   return await request("levels?" + params);
 }
 
