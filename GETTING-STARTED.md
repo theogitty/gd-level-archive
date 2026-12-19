@@ -18,6 +18,17 @@ You do not need to configure GitHub, Supabase, Cloudflare, or API keys for norma
 
 Website: https://theogitty.github.io/gd-level-archive/
 
+## Search archived levels and inspect revisions
+
+Use **Search archived levels** to search the GDLA Internet Archive collection by level title, creator, description, or numeric level ID. Click a result title to open its version history. The panel lists each archived .gdlvl revision, its size and archive modification time, links directly to download each version, and includes a link to the stable Internet Archive item.
+
+Each Internet Archive item also carries a human-readable description with the Geometry Dash level's creator, difficulty, length, game version, upload date, and full level description.
+
+To request a refresh of an archived level, submit its numeric level ID directly through **Queue levels**. A direct ID submission is treated as an update check: GDLA refreshes its public level details and obtains playable data through the existing official Boomlings acquisition path. The hourly uploader compares the refreshed level against the latest archived revision. If its playable data and stable details are unchanged, GDLA does not upload another file. If they differ, it appends a new file to the same IA item using names such as `Level-123-v2.gdlvl` and `Level-123-v3.gdlvl`; earlier versions are retained. Popularity counters such as likes and downloads alone do not create a new revision.
+
+Creator-profile submissions and branch scans continue to skip already archived levels. This update-check behaviour is for explicit numeric-ID submissions, so a large profile scan does not reprocess an entire archive.
+
+
 ## ID/profile submissions and branch scans continue after you close the website
 
 Both **Queue levels** and **Start branch scan** now create durable server-side jobs. The browser only sends the input, receives the saved job ID, and displays progress. It does not fetch profile pages or run either process itself.
@@ -27,7 +38,7 @@ Both **Queue levels** and **Start branch scan** now create durable server-side j
 1. Paste numeric level IDs, GDBrowser level links, or creator profile links into the main box.
 2. Click **Queue levels**.
 3. Wait until the page displays **Server accepted the submission** and a job ID. That is the confirmation that Supabase has saved the job.
-4. You can close the tab, refresh the page, or turn off your device. GitHub-hosted workers fetch the metadata, check the database and Internet Archive for duplicates, and add eligible metadata rows. Up to 10 ID/profile workers can run in parallel.
+4. You can close the tab, refresh the page, or turn off your device. GitHub-hosted workers fetch metadata, check the database and Internet Archive, and add eligible rows. Submitting a numeric level ID that is already archived creates an update-check candidate instead of immediately rejecting it; profile scans continue to skip archived levels. Up to 10 ID/profile workers can run in parallel.
 
 The submission worker checks its queue every five minutes and checkpoints after each level or profile page. If a runner stops or reaches its time limit, a later run resumes from the saved state. A submission can contain up to 100 IDs/profile links, including up to 20 creator profiles; each profile is bounded to 10,000 levels.
 
