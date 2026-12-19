@@ -193,7 +193,7 @@ async function archiveMetadata(id) {
 }
 async function existingLevelRows(ids) {
   if (!ids.length) return [];
-  const params = query({ select: "level_id,status,submitted_at", level_id: "in.(" + ids.join(",") + ")" });
+  const params = query({ select: "level_id,status,submitted_at,metadata_json", level_id: "in.(" + ids.join(",") + ")" });
   return await request("levels?" + params);
 }
 
@@ -302,7 +302,9 @@ async function reconcileBatch(job, state, entries) {
       }
 
       state.summary.alreadyArchived++;
-      if (prior?.status === "pending") markUploaded.push({ id: level.id, identifier: archive.identifier });
+      if (prior?.status === "pending" && prior?.metadata_json?.archiveUpdateCheck !== true) {
+        markUploaded.push({ id: level.id, identifier: archive.identifier });
+      }
       continue;
     }
 
