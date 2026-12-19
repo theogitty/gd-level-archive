@@ -853,8 +853,8 @@ Deno.serve(async(req)=>{
      if(metadata?.is_dark===true||Number(metadata?.is_dark)===1)throw Error("Internet Archive item for level "+id+" is dark or restricted; the duplicate check cannot verify it.");
      if(metadata&&typeof metadata==="object"&&(Array.isArray(metadata)?metadata.length===0:Object.keys(metadata).length===0))return {id,archived:false};
      if(!Array.isArray(metadata?.files))throw Error("Internet Archive returned an unverifiable metadata record for level "+id+".");
-     const suffix="-"+id+".gdlvl";
-     const found=metadata.files.some((file:any)=>typeof file?.name==="string"&&(file.name.endsWith(suffix)||file.name===id+".gdlvl"));
+      const versionPattern=new RegExp("(?:^|-)"+id+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i");
+      const found=metadata.files.some((file:any)=>typeof file?.name==="string"&&(versionPattern.test(file.name)||file.name===id+".gdlvl"));
      return {id,archived:found};
     }));
     for(const result of results)if(result.archived)archived.push(result.id);
