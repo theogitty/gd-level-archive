@@ -186,7 +186,7 @@ async function archiveMetadata(id) {
   if (!Array.isArray(data?.files)) {
     return { verified: false, archived: false, identifier, error: "Archive metadata did not include a file list" };
   }
-  const versionPattern = new RegExp("(?:^|-)"+id+"(?:-v[2-9][0-9]*)?\\.gdlvl$", "i");
+  const versionPattern = new RegExp("(?:^|-)"+id+"(?:-v[1-9][0-9]*)?\\.gdlvl$", "i");
   const archived = data.files.some((file) =>
     typeof file?.name === "string" && (versionPattern.test(file.name) || file.name === id + ".gdlvl"));
   return { verified: true, archived, identifier, metadata: data.metadata || {} };
