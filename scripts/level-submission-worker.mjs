@@ -302,7 +302,9 @@ async function reconcileBatch(job, state, entries) {
       }
 
       state.summary.alreadyArchived++;
-      if (prior?.status === "pending") markUploaded.push({ id: level.id, identifier: archive.identifier });
+      if (prior?.status === "pending" && prior?.metadata_json?.archiveUpdateCheck !== true) {
+        markUploaded.push({ id: level.id, identifier: archive.identifier });
+      }
       continue;
     }
 
