@@ -273,6 +273,7 @@ async function reconcileBatch(job, state, entries) {
   const existing = new Map(existingRows.map((row) => [String(row.level_id), row]));
   const insertRows = [];
   const updateRows = [];
+  const updateCandidateIds = new Set();
   const markUploaded = [];
 
   for (let index = 0; index < entries.length; index++) {
@@ -290,6 +291,7 @@ async function reconcileBatch(job, state, entries) {
       // branch scans continue to skip archived items so a profile crawl cannot
       // enqueue thousands of historical levels for re-download.
       if (level.submissionMethod === "manual-id") {
+        updateCandidateIds.add(level.id);
         const row = buildLevelQueueRow(level, prior, archive, true);
         if (prior) {
           updateRows.push({ id: level.id, priorStatus: prior.status, row });
@@ -368,7 +370,9 @@ async function reconcileBatch(job, state, entries) {
     const insertedCount = Array.isArray(inserted) ? inserted.length : 0;
     state.summary.added += insertedCount;
     state.summary.duplicates += batch.length - insertedCount;
-    state.summary.updateChecksQueued += insertedCount;
+    state.summary.updateChecksQueued += Array.isArray(inserted)
+      ? inserted.filter((row) => updateCandidateIds.has(String(row.level_id))).length
+      : 0;
   }
 }
 async function resolveProfile(item) {
