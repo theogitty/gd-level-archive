@@ -83,14 +83,14 @@ export function archiveFileVersion(filename, levelId) {
   const id = String(levelId);
   if (!/^\d{1,12}$/.test(id) || typeof filename !== "string") return null;
   const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const match = filename.match(new RegExp("(?:^|-)"+escapedId+"(?:-v([2-9][0-9]*))?\\.gdlvl$", "i"));
+  const match = filename.match(new RegExp("(?:^|-)"+escapedId+"(?:-v([1-9][0-9]*))?\\.gdlvl$", "i"));
   if (!match) return null;
   return match[1] ? Number(match[1]) : 1;
 }
 
 export function listArchiveVersions(files, levelId) {
   return (Array.isArray(files) ? files : [])
-    .filter((file) => file && archiveFileVersion(file.name, levelId) !== null)
+    .filter((file) => file && typeof file.name === "string" && !file.name.startsWith(".~~") && archiveFileVersion(file.name, levelId) !== null)
     .map((file) => ({ ...file, version: archiveFileVersion(file.name, levelId) }))
     .sort((a, b) => a.version - b.version || Number(a.mtime || 0) - Number(b.mtime || 0) || a.name.localeCompare(b.name));
 }
