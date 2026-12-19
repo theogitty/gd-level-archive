@@ -126,5 +126,5 @@ export function describeArchiveLevel(level) {
     "Level description:",
     String(meta.description || "(No description provided)")
   ];
-  return lines.join("\n").slice(0, 12000);
+  return lines.join("\n").slice(0, 4000);
 }
