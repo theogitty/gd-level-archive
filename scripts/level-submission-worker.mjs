@@ -137,7 +137,7 @@ function emptyState(items, requesterHash) {
     inputsProcessed: 0,
     levelsDiscovered: 0,
     warnings: [],
-    summary: { added: 0, duplicates: 0, alreadyArchived: 0, deferred: 0, unverified: 0 },
+    summary: { added: 0, duplicates: 0, alreadyArchived: 0, updateChecksQueued: 0, deferred: 0, unverified: 0 },
   };
 }
 
@@ -186,14 +186,14 @@ async function archiveMetadata(id) {
   if (!Array.isArray(data?.files)) {
     return { verified: false, archived: false, identifier, error: "Archive metadata did not include a file list" };
   }
-  const suffix = "-" + id + ".gdlvl";
+  const versionPattern = new RegExp("(?:^|-)"+id+"(?:-v[2-9][0-9]*)?\\.gdlvl$", "i");
   const archived = data.files.some((file) =>
-    typeof file?.name === "string" && (file.name.endsWith(suffix) || file.name === id + ".gdlvl"));
-  return { verified: true, archived, identifier };
+    typeof file?.name === "string" && (versionPattern.test(file.name) || file.name === id + ".gdlvl"));
+  return { verified: true, archived, identifier, metadata: data.metadata || {} };
 }
 async function existingLevelRows(ids) {
   if (!ids.length) return [];
-  const params = query({ select: "level_id,status", level_id: "in.(" + ids.join(",") + ")" });
+  const params = query({ select: "level_id,status,submitted_at", level_id: "in.(" + ids.join(",") + ")" });
   return await request("levels?" + params);
 }
 
@@ -210,6 +210,59 @@ async function countPending() {
   return Number(match[1]);
 }
 
+function queueMetadataForLevel(level, archive = null, isUpdateCheck = false) {
+  return {
+    name: level.name || level.title || "",
+    author: level.author || "",
+    description: level.description || "",
+    playerID: level.playerID || "",
+    accountID: level.accountID || "",
+    difficulty: level.difficulty || "",
+    length: level.length || "",
+    stars: Number(level.stars || 0),
+    gameVersion: String(level.gameVersion || ""),
+    downloads: Number(level.downloads || 0),
+    version: Number(level.version || 1),
+    officialSong: Number(level.officialSong || 0),
+    customSong: String(level.customSong || "0"),
+    twoPlayer: Boolean(level.twoPlayer),
+    auto: Boolean(level.auto),
+    verifiedCoins: Boolean(level.verifiedCoins),
+    starsRequested: Number(level.starsRequested || 0),
+    epicValue: Number(level.epicValue || 0),
+    demonType: Number(level.demonType || 0),
+    objects: Number(level.objects || 0),
+    timestamp: Number(level.timestamp || 0),
+    uploadDate: String(level.uploadDate || ""),
+    submissionMethod: level.submissionMethod || "manual-id",
+    ...(isUpdateCheck ? {
+      archiveUpdateCheck: true,
+      archiveUpdateQueuedAt: Date.now(),
+      archiveUpdatePreviousDescription: String(archive?.metadata?.description || "").slice(0, 4000)
+    } : {})
+  };
+}
+
+function buildLevelQueueRow(level, prior, archive, isUpdateCheck) {
+  return {
+    source_url: "https://gdbrowser.com/" + level.id,
+    status: "pending",
+    submitted_at: prior?.submitted_at || Date.now(),
+    title: level.name || level.title || null,
+    likes: Math.trunc(Number(level.likes || 0)),
+    level_data: null,
+    metadata_json: queueMetadataForLevel(level, archive, isUpdateCheck),
+    last_checked_at: null,
+    last_error: isUpdateCheck
+      ? "Archive update check queued; the latest playable data will be compared with the current IA version."
+      : null,
+    ...(isUpdateCheck ? {
+      archive_identifier: archive.identifier,
+      archive_url: "https://archive.org/details/" + archive.identifier
+    } : {})
+  };
+}
+
 async function reconcileBatch(job, state, entries) {
   if (!entries.length) return;
   const ids = entries.map((level) => level.id);
@@ -219,7 +272,9 @@ async function reconcileBatch(job, state, entries) {
   ]);
   const existing = new Map(existingRows.map((row) => [String(row.level_id), row]));
   const insertRows = [];
+  const updateRows = [];
   const markUploaded = [];
+
   for (let index = 0; index < entries.length; index++) {
     const level = entries[index];
     const archive = archiveResults[index];
@@ -229,47 +284,34 @@ async function reconcileBatch(job, state, entries) {
       addWarning(state, "Could not verify Internet Archive status for level " + level.id + ": " + archive.error);
       continue;
     }
+
     if (archive.archived) {
+      // Explicit numeric-ID submissions are update requests. Creator-profile and
+      // branch scans continue to skip archived items so a profile crawl cannot
+      // enqueue thousands of historical levels for re-download.
+      if (level.submissionMethod === "manual-id") {
+        const row = buildLevelQueueRow(level, prior, archive, true);
+        if (prior) {
+          updateRows.push({ id: level.id, priorStatus: prior.status, row });
+        } else {
+          insertRows.push({ level_id: level.id, ...row });
+        }
+        continue;
+      }
+
       state.summary.alreadyArchived++;
       if (prior?.status === "pending") markUploaded.push({ id: level.id, identifier: archive.identifier });
       continue;
     }
+
     if (prior) {
       state.summary.duplicates++;
       continue;
     }
+
     insertRows.push({
       level_id: level.id,
-      source_url: "https://gdbrowser.com/" + level.id,
-      status: "pending",
-      submitted_at: Date.now(),
-      title: level.name || level.title || null,
-      likes: Math.trunc(Number(level.likes || 0)),
-      metadata_json: {
-        name: level.name || level.title || "",
-        author: level.author || "",
-        description: level.description || "",
-        playerID: level.playerID || "",
-        accountID: level.accountID || "",
-        difficulty: level.difficulty || "",
-        length: level.length || "",
-        stars: Number(level.stars || 0),
-        gameVersion: String(level.gameVersion || ""),
-        downloads: Number(level.downloads || 0),
-        version: Number(level.version || 1),
-        officialSong: Number(level.officialSong || 0),
-        customSong: String(level.customSong || "0"),
-        twoPlayer: Boolean(level.twoPlayer),
-        auto: Boolean(level.auto),
-        verifiedCoins: Boolean(level.verifiedCoins),
-        starsRequested: Number(level.starsRequested || 0),
-        epicValue: Number(level.epicValue || 0),
-        demonType: Number(level.demonType || 0),
-        objects: Number(level.objects || 0),
-        timestamp: Number(level.timestamp || 0),
-        uploadDate: String(level.uploadDate || ""),
-        submissionMethod: level.submissionMethod || "manual-id",
-      },
+      ...buildLevelQueueRow(level, null, null, false),
     });
   }
 
@@ -290,26 +332,45 @@ async function reconcileBatch(job, state, entries) {
     });
   }
 
-  if (insertRows.length) {
-    const currentPending = await countPending();
-    const available = Math.max(0, 10000 - currentPending);
-    const batch = insertRows.slice(0, available);
-    state.summary.deferred += insertRows.length - batch.length;
-    if (batch.length) {
-      const inserted = await request("levels?" + query({ on_conflict: "level_id" }), {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          prefer: "resolution=ignore-duplicates,return=representation",
-        },
-        body: JSON.stringify(batch),
-      });
-      state.summary.added += Array.isArray(inserted) ? inserted.length : 0;
-      state.summary.duplicates += batch.length - (Array.isArray(inserted) ? inserted.length : 0);
+  let available = Math.max(0, 10000 - await countPending());
+  for (const item of updateRows) {
+    // Updating an already-pending row consumes no additional queue slot. Moving
+    // an uploaded/failed row back to pending, or inserting a purged row, does.
+    const consumesSlot = item.priorStatus !== "pending";
+    if (consumesSlot && available <= 0) {
+      state.summary.deferred++;
+      continue;
     }
+    const params = query({ level_id: "eq." + item.id });
+    const updated = await request("levels?" + params, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", prefer: "return=representation" },
+      body: JSON.stringify(item.row),
+    });
+    if (!Array.isArray(updated) || updated.length !== 1) {
+      throw new Error("Could not queue the archived update check for level " + item.id + ".");
+    }
+    if (consumesSlot) available--;
+    state.summary.updateChecksQueued++;
+  }
+
+  const batch = insertRows.slice(0, available);
+  state.summary.deferred += insertRows.length - batch.length;
+  if (batch.length) {
+    const inserted = await request("levels?" + query({ on_conflict: "level_id" }), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        prefer: "resolution=ignore-duplicates,return=representation",
+      },
+      body: JSON.stringify(batch),
+    });
+    const insertedCount = Array.isArray(inserted) ? inserted.length : 0;
+    state.summary.added += insertedCount;
+    state.summary.duplicates += batch.length - insertedCount;
+    state.summary.updateChecksQueued += insertedCount;
   }
 }
-
 async function resolveProfile(item) {
   const identifier = item.kind === "profileAccount" ? item.id : item.name;
   const data = await gdb("/profile/" + encodeURIComponent(identifier));
@@ -371,7 +432,7 @@ async function processJob(job) {
     ? job.state_json
     : emptyState(job.requested_items || [], "");
   if (!Array.isArray(state.inputQueue)) state.inputQueue = [];
-  if (!state.summary) state.summary = { added: 0, duplicates: 0, alreadyArchived: 0, deferred: 0, unverified: 0 };
+  if (!state.summary) state.summary = { added: 0, duplicates: 0, alreadyArchived: 0, updateChecksQueued: 0, deferred: 0, unverified: 0 };
   if (!Array.isArray(state.warnings)) state.warnings = [];
   state.inputsTotal = Number(state.inputsTotal || state.inputQueue.length + Number(state.inputsProcessed || 0));
   const deadline = Date.now() + CHUNK_BUDGET_MS;
