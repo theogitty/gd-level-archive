@@ -859,9 +859,17 @@ Deno.serve(async(req)=>{
     }));
     for(const result of results)if(result.archived)archived.push(result.id);
    }
-   // If the Archive item exists but this database still calls the level pending,
-   // reconcile the row as uploaded so the scheduled six-hour purge can remove it.
+   // Do not complete a direct-ID update candidate merely because its older
+   // IA version still exists; it must pass through fresh playable-data comparison.
+   const updateCandidates=new Set<string>();
+   for(let offset=0;offset<archived.length;offset+=100){
+    const {data,error}=await db.from("levels").select("level_id,metadata_json")
+     .eq("status","pending").in("level_id",archived.slice(offset,offset+100));
+    if(error)throw error;
+    for(const row of data||[])if(row.metadata_json?.archiveUpdateCheck===true)updateCandidates.add(String(row.level_id));
+   }
    for(const id of archived){
+    if(updateCandidates.has(id))continue;
     const identifier="gd-level-archive-"+id,verifiedAt=Date.now();
     const {error}=await db.from("levels").update({
      status:"uploaded",
