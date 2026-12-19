@@ -153,7 +153,7 @@ Deno.serve(async(req)=>{
     const item=await response.json();
     if(item?.is_dark===true||Number(item?.is_dark)===1)throw Error("The matching Internet Archive item is dark or restricted.");
     const files=Array.isArray(item?.files)?item.files:[];
-    const hasLevelFile=files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[2-9][0-9]*)?\\.gdlvl$","i").test(f.name));
+    const hasLevelFile=files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i").test(f.name));
     if(!hasLevelFile)return reply({ok:true,total:0,page,items:[]});
     return reply({ok:true,total:1,page,items:[{
      identifier,title:String(item.metadata?.title||identifier),description:String(item.metadata?.description||""),
@@ -164,7 +164,8 @@ Deno.serve(async(req)=>{
 
    // Quote the user's input and escape Lucene/Solr operators so names containing
    // punctuation cannot break the Advanced Search query.
-   const escaped=rawQuery.replace(/([+\\-!(){}\\[\\]^"~*?:\\/])/g,"\\\\$1");
+   const queryEscapes=new Set(Array.from('+-!(){}[]^"~*?:/\\\\'));
+   const escaped=[...rawQuery].map((character)=>queryEscapes.has(character)?"\\"+character:character).join("");
    const phrase='"'+escaped+'"';
    const query='_uploader_useritem:@gd_level_archive_ AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
    const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
