@@ -12,6 +12,23 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 .archive-result a{flex-shrink:0;color:#d9e2ff;text-decoration:underline}
 .branch-note{font-size:12px;color:#888;line-height:1.55}
 #lastServerProcessStatus{white-space:pre-line;min-height:24px;color:#bbb;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+
+.archive-result{align-items:flex-start}
+.archive-result-title{display:inline;padding:0;border:0;background:transparent;color:#e1e6ff;font:inherit;font-weight:700;text-align:left;text-decoration:underline;cursor:pointer}
+.archive-result-title:hover{color:#fff}
+.archive-level-dialog{width:min(720px,calc(100% - 28px));max-height:85vh;overflow:auto;border:1px solid #444451;border-radius:16px;background:#15151b;color:#eee;padding:22px;box-shadow:0 20px 70px #000b}
+.archive-level-dialog::backdrop{background:#000b;backdrop-filter:blur(3px)}
+.archive-level-dialog-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.archive-level-dialog-top h2{margin:0;font-size:20px}
+.archive-level-dialog-top button{margin:0}
+.archive-level-description{white-space:pre-wrap;overflow-wrap:anywhere;color:#c5c5ce;font-size:13px;line-height:1.55}
+.archive-level-versions{display:grid;gap:9px;margin:12px 0}
+.archive-level-version{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px;border:1px solid #353540;border-radius:10px;background:#1c1c24}
+.archive-level-version-meta{min-width:0;display:grid;gap:4px}
+.archive-level-version-meta strong{font-size:13px}
+.archive-level-version-meta span{font-size:11px;color:#92929c;overflow-wrap:anywhere}
+.archive-level-version a{flex-shrink:0;color:#d9e2ff}
+@media(max-width:520px){.archive-level-version{align-items:flex-start;flex-direction:column}.archive-level-dialog{padding:16px}}
 </style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@gd_level_archive_" target="_blank" rel="noopener">Internet Archive profile</a></header>
 <!-- Local save import support enabled; deploy revision 2026-12-12 -->
 <h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
@@ -24,6 +41,14 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 </div>
 <p id="archiveSearchStatus" role="status" aria-live="polite"></p>
 <div id="archiveSearchResults" class="archive-search-results" aria-live="polite"></div>
+<dialog id="archiveLevelDialog" class="archive-level-dialog" aria-labelledby="archiveLevelDialogTitle">
+ <div class="archive-level-dialog-top"><h2 id="archiveLevelDialogTitle">Archived level</h2><button id="archiveLevelDialogClose" type="button" class="secondary-button">Close</button></div>
+ <p id="archiveLevelDialogMeta" class="archive-result-meta"></p>
+ <p id="archiveLevelDialogDescription" class="archive-level-description"></p>
+ <h3>Archived versions</h3>
+ <div id="archiveLevelVersions" class="archive-level-versions" aria-live="polite"></div>
+ <p><a id="archiveLevelItemLink" href="#" target="_blank" rel="noopener noreferrer">Open Internet Archive item</a></p>
+</dialog>
 </section>
 <section aria-labelledby="manual-upload-heading">
 <h2 id="manual-upload-heading">Manual upload check</h2>
@@ -441,21 +466,73 @@ try{
 }catch{}
 
 const archiveSearchInput=document.getElementById("archiveSearchInput"),archiveSearchButton=document.getElementById("archiveSearchButton"),archiveSearchStatus=document.getElementById("archiveSearchStatus"),archiveSearchResults=document.getElementById("archiveSearchResults");
+const archiveLevelDialog=document.getElementById("archiveLevelDialog");
+const archiveLevelDialogTitle=document.getElementById("archiveLevelDialogTitle");
+const archiveLevelDialogMeta=document.getElementById("archiveLevelDialogMeta");
+const archiveLevelDialogDescription=document.getElementById("archiveLevelDialogDescription");
+const archiveLevelVersions=document.getElementById("archiveLevelVersions");
+const archiveLevelItemLink=document.getElementById("archiveLevelItemLink");
+document.getElementById("archiveLevelDialogClose").addEventListener("click",()=>archiveLevelDialog.close());
+
+function formatArchiveBytes(bytes){
+ const value=Number(bytes||0);
+ if(!value)return "Size unavailable";
+ const units=["B","KB","MB","GB"];let amount=value,index=0;
+ while(amount>=1024&&index<units.length-1){amount/=1024;index++}
+ return amount.toFixed(index?1:0)+" "+units[index];
+}
+async function openArchivedLevel(item){
+ archiveLevelDialogTitle.textContent=item.title||item.identifier;
+ archiveLevelDialogMeta.textContent="Loading version history…";
+ archiveLevelDialogDescription.textContent="";
+ archiveLevelVersions.replaceChildren();
+ archiveLevelItemLink.href=item.url;
+ if(!archiveLevelDialog.open)archiveLevelDialog.showModal();
+ try{
+  const id=String(item.identifier||"").replace(/^gd-level-archive-/,"");
+  const response=await fetch(API+"/archive/level?id="+encodeURIComponent(id),{cache:"no-store"});
+  const data=await response.json();
+  if(!response.ok||!data.ok)throw Error(data.error||"Could not load archived level versions.");
+  if(!data.found||!data.versions?.length){
+   archiveLevelDialogMeta.textContent="No playable .gdlvl files were found for this item.";
+   return;
+  }
+  archiveLevelDialogTitle.textContent=data.title||item.title||data.identifier;
+  archiveLevelDialogMeta.textContent=(data.creator?"Creator: "+data.creator+" · ":"")+"Level ID: "+id+" · "+data.totalVersions+" archived version(s)";
+  archiveLevelDialogDescription.textContent=data.description||"No item description is available.";
+  archiveLevelItemLink.href=data.itemUrl||item.url;
+  for(const version of data.versions){
+   const row=document.createElement("div");row.className="archive-level-version";
+   const meta=document.createElement("div");meta.className="archive-level-version-meta";
+   const label=document.createElement("strong");
+   label.textContent="Version "+version.version+(version.version===data.latestVersion?" · Latest":"");
+   const details=document.createElement("span");
+   details.textContent=version.name+" · "+formatArchiveBytes(version.size)+(version.modifiedAt?" · "+new Date(version.modifiedAt).toLocaleString():"");
+   meta.append(label,details);
+   const link=document.createElement("a");link.href=version.downloadUrl;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Download version";
+   row.append(meta,link);archiveLevelVersions.append(row);
+  }
+ }catch(error){
+  archiveLevelDialogMeta.textContent=String(error?.message||error);
+ }
+}
 async function searchArchivedLevels(){
  const query=archiveSearchInput.value.trim();
  if(query.length<2){archiveSearchStatus.textContent="Enter at least two characters.";return}
- archiveSearchButton.disabled=true;archiveSearchStatus.textContent="Searching the Internet Archive profile…";archiveSearchResults.replaceChildren();
+ archiveSearchButton.disabled=true;archiveSearchStatus.textContent="Searching the GD Level Archive on Internet Archive…";archiveSearchResults.replaceChildren();
  try{
   const response=await fetch(API+"/archive/search?q="+encodeURIComponent(query),{cache:"no-store"});
   const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||"Archive search failed.");
-  archiveSearchStatus.textContent=data.total+" result(s) found on the Internet Archive.";
+  archiveSearchStatus.textContent=data.total+" result(s) found.";
   if(!data.items.length){archiveSearchResults.textContent="No matching archived levels were found.";return}
   for(const item of data.items){
    const row=document.createElement("div");row.className="archive-result";
    const detail=document.createElement("div");
-   const title=document.createElement("strong");title.textContent=item.title||item.identifier;
+   const title=document.createElement("button");title.type="button";title.className="archive-result-title";
+   title.textContent=item.title||item.identifier;
+   title.addEventListener("click",()=>openArchivedLevel(item));
    const meta=document.createElement("div");meta.className="archive-result-meta";
-   meta.textContent=(item.description||"").slice(0,240)+(item.creator?" · Archive creator: "+item.creator:"")+(item.date?" · "+item.date:"");
+   meta.textContent=(item.description||"").slice(0,360)+(item.creator?" · Creator: "+item.creator:"")+(item.date?" · "+item.date:"");
    detail.append(title,meta);
    const link=document.createElement("a");link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent="Open item";
    row.append(detail,link);archiveSearchResults.append(row);
