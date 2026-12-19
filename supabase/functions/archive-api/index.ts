@@ -108,7 +108,7 @@ Deno.serve(async(req)=>{
     if(data&&typeof data==="object"&&!Array.isArray(data)&&Object.keys(data).length===0)return reply({ok:true,found:false,id,identifier,versions:[]});
     throw Error("Internet Archive returned an unverifiable item record.");
    }
-   const versionPattern=new RegExp("(?:^|-)"+id+"(?:-v([2-9][0-9]*))?\\.gdlvl$","i");
+   const versionPattern=new RegExp("(?:^|-)"+id+"(?:-v([1-9][0-9]*))?\\.gdlvl$","i");
    const versions=data.files.flatMap((item:any)=>{
     if(typeof item?.name!=="string")return [];
     const match=item.name.match(versionPattern);
