@@ -403,15 +403,15 @@ async function archiveMetadata(id) {
   if (!Array.isArray(data?.files)) {
     return { verified: false, archived: false, identifier, error: "Archive metadata did not include a file list" };
   }
-  const suffix = "-" + id + ".gdlvl";
+  const versionPattern = new RegExp("(?:^|-)"+id+"(?:-v[1-9][0-9]*)?\\.gdlvl$", "i");
   const archived = data.files.some((file) =>
-    typeof file?.name === "string" && (file.name.endsWith(suffix) || file.name === id + ".gdlvl"));
+    typeof file?.name === "string" && (versionPattern.test(file.name) || file.name === id + ".gdlvl"));
   return { verified: true, archived, identifier };
 }
 async function existingLevelRows(ids) {
   if (!ids.length) return [];
   const params = query({
-    select: "level_id,status",
+    select: "level_id,status,metadata_json",
     level_id: "in.(" + ids.join(",") + ")",
   });
   return await request("levels?" + params);
@@ -450,7 +450,9 @@ async function reconcileBatch(job, state, entries, deadline) {
     }
     if (archive.archived) {
       state.summary.alreadyArchived++;
-      if (prior?.status === "pending") markUploaded.push({ id: level.id, identifier: archive.identifier });
+      if (prior?.status === "pending" && prior?.metadata_json?.archiveUpdateCheck !== true) {
+        markUploaded.push({ id: level.id, identifier: archive.identifier });
+      }
       continue;
     }
     if (prior) {
