@@ -59,18 +59,14 @@ Then add this repository Actions variable:
 
 - RAILWAY_ACQUISITION_ENABLED = true
 
-This master switch enables manual workflow runs. Scheduled runs remain disabled until you also add:
-
-- RAILWAY_ACQUISITION_SCHEDULE_ENABLED = true
-
-After the one-level manual test succeeds, add the second variable to enable one batch every 15 minutes. Set RAILWAY_ACQUISITION_ENABLED to false (or remove it) to disable both manual and scheduled triggers. A manual test uses max_levels=1 and discover=false.
+This master switch enables the manual legacy trigger and the self-stopping retry workflow. The legacy `Trigger Railway GDLA acquisition` workflow is manual-only; unattended retries are handled by the separate workflow below. Set `RAILWAY_ACQUISITION_ENABLED` to false (or remove it) to stop both workflows. A manual test uses `max_levels=1` and `discover=false`.
 
 
 ## Retry automatically until the first successful import
 
 The separate `railway-acquisition-until-success.yml` workflow retries acquisition without requiring repeated manual launches.
 
-It runs one bounded batch every 15 minutes, checks the authenticated worker `/status` endpoint for the completed batch result, and:
+It runs one bounded batch every 15 minutes, at UTC minutes 7, 22, 37, and 52. Those offset times avoid the conventional quarter-hour boundaries and are intended to reduce scheduler contention. It checks the authenticated worker `/status` endpoint for the completed batch result, and:
 - Leaves the workflow enabled when no playable levels were imported (including batches where Boomlings returned `-1` or the eligible queue is temporarily empty because of the six-hour cooldown).
 - Disables itself automatically as soon as the worker reports `acquisition.acquired > 0`. That means playable data was successfully imported into Supabase; the existing hourly Internet Archive uploader remains responsible for IA uploads.
 
@@ -78,7 +74,7 @@ To opt in, keep the existing repository Actions variable `RAILWAY_ACQUISITION_EN
 
 - `RAILWAY_ACQUISITION_UNTIL_SUCCESS_ENABLED=true`
 
-The workflow reuses `RAILWAY_WORKER_URL` and `RAILWAY_TRIGGER_SECRET`; no additional secret is needed. It uses the workflow's `GITHUB_TOKEN` with `actions: write` solely to disable this workflow after the first successful import. The existing `RAILWAY_ACQUISITION_SCHEDULE_ENABLED` variable is unrelated and can remain unset/false.
+The workflow reuses `RAILWAY_WORKER_URL` and `RAILWAY_TRIGGER_SECRET`; no additional secret is needed. It uses the workflow's `GITHUB_TOKEN` with `actions: write` solely to disable this workflow after the first successful import. The legacy trigger workflow no longer has a cron schedule, so `RAILWAY_ACQUISITION_SCHEDULE_ENABLED` is no longer needed and can remain unset/false.
 
 You can also start it manually from GitHub Actions. Scheduled batches use five levels; a manual run can select 1, 5, or 10. Set `RAILWAY_ACQUISITION_ENABLED=false` to stop it before success, or disable this workflow in the Actions UI. After a successful import, GitHub marks this workflow as disabled automatically.
 
@@ -92,7 +88,7 @@ You can also start it manually from GitHub Actions. Scheduled batches use five l
 5. Add the repository Actions variable RAILWAY_ACQUISITION_ENABLED=true only when ready.
 6. In GitHub Actions, run Trigger Railway GDLA acquisition manually with max_levels=1 and discover=false.
 7. Inspect Railway logs for GDLA_ACQUISITION_RESULT and check Supabase/GDLA queue state.
-8. Once the one-level test behaves correctly, leave the 15-minute schedule enabled. Normal runs use five downloads; increase to ten only after checking resource usage.
+8. Once the one-level test behaves correctly, set `RAILWAY_ACQUISITION_UNTIL_SUCCESS_ENABLED=true` to activate the automatic retry loop. It runs every 15 minutes using offset UTC minute marks. Normal batches use five downloads; increase to ten only after checking resource usage.
 
 ## Free-plan notes
 
