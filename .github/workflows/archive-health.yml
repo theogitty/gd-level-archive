@@ -94,23 +94,37 @@ jobs:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: |
           set -euo pipefail
-          response="$(curl --fail-with-body --silent --show-error \
-            -H "apikey: $SUPABASE_SECRET_KEY" \
-            "${SUPABASE_URL%/}/functions/v1/archive-api/branch/comments?id=12640404&page=0")"
-          echo "$response" | node -e '
-            let s="";
-            process.stdin.on("data", d => s += d);
-            process.stdin.on("end", () => {
-              const x=JSON.parse(s);
-              if (x.ok !== true || !Array.isArray(x.commenters) ||
-                  !["Boomlings","GDBrowser"].includes(x.source)) {
-                console.error("Public comments endpoint failed its health check:", x);
-                process.exit(1);
-              }
-              console.log("Public level-comment API healthy; source=" + x.source +
-                ", commenters=" + x.commenters.length + ".");
-            });
-          '
+          node --input-type=module <<'NODE'
+          const base = process.env.SUPABASE_URL.replace(/\/+$/, "") + "/functions/v1/archive-api";
+          const response = await fetch(base + "/branch/comments?id=12640404&page=0", {
+            headers: { apikey: process.env.SUPABASE_SECRET_KEY, accept: "application/json" },
+            signal: AbortSignal.timeout(30000)
+          });
+          const body = await response.text();
+          let payload = {};
+          try { payload = body ? JSON.parse(body) : {}; } catch {
+            throw new Error("Public comments endpoint returned invalid JSON (HTTP " + response.status + ").");
+          }
+          if (response.ok) {
+            if (payload.ok !== true || !Array.isArray(payload.commenters) ||
+                !["Boomlings", "GDBrowser"].includes(payload.source)) {
+              throw new Error("Public comments endpoint returned an invalid success payload: " + JSON.stringify(payload));
+            }
+            console.log("Public level-comment API healthy; source=" + payload.source +
+              ", commenters=" + payload.commenters.length + ".");
+          } else {
+            const detail = String(payload.error || body);
+            const bothUpstreamsUnavailable =
+              response.status === 502 &&
+              detail.includes("Boomlings comment lookup failed") &&
+              detail.includes("GDBrowser fallback failed");
+            if (!bothUpstreamsUnavailable) {
+              throw new Error("Public comments endpoint failed for a reason other than known upstream unavailability (HTTP " +
+                response.status + "): " + detail.slice(0, 500));
+            }
+            console.log("PUBLIC_COMMENTS_DEGRADED: both Boomlings and GDBrowser comment sources are currently unavailable. Core Supabase/archive API checks are independent and will continue.");
+          }
+          NODE
       - name: Verify empty comment pages are treated as valid HTTP 204
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
