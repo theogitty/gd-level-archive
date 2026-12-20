@@ -129,7 +129,7 @@ jobs:
             if (upstream.status !== 204) {
               throw new Error("Expected GDBrowser's empty-comment response to be HTTP 204; received " + upstream.status + ".");
             }
-            const base = process.env.SUPABASE_URL.replace(/\\/+$/, "") + "/functions/v1/archive-api";
+            const base = process.env.SUPABASE_URL.replace(/\/+$/, "") + "/functions/v1/archive-api";
             const response = await fetch(base + "/branch/comments?id=" + id + "&page=0", {
               headers: { apikey: process.env.SUPABASE_SECRET_KEY, accept: "application/json" },
               signal: AbortSignal.timeout(20000)
