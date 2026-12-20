@@ -1,0 +1,148 @@
+name: Retry Railway GDLA acquisition until first import
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      max_levels:
+        description: "Maximum playable downloads in this batch"
+        required: true
+        default: "5"
+        type: choice
+        options:
+          - "1"
+          - "5"
+          - "10"
+
+permissions:
+  actions: write
+
+concurrency:
+  group: gdla-railway-acquisition-trigger
+  cancel-in-progress: false
+
+jobs:
+  retry-until-import:
+    if: vars.RAILWAY_ACQUISITION_ENABLED == 'true' && vars.RAILWAY_ACQUISITION_UNTIL_SUCCESS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Validate required GitHub secrets
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+          TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
+        run: |
+          test -n "$WORKER_URL" || { echo "Missing repository secret RAILWAY_WORKER_URL"; exit 1; }
+          test -n "$TRIGGER_SECRET" || { echo "Missing repository secret RAILWAY_TRIGGER_SECRET"; exit 1; }
+
+      - name: Run one batch and stop this workflow after the first successful import
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+          TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
+          MAX_LEVELS: ${{ github.event.inputs.max_levels || '5' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          node --input-type=module <<'NODE'
+          const base = String(process.env.WORKER_URL || "").replace(/\\/+$/, "");
+          const triggerSecret = String(process.env.TRIGGER_SECRET || "");
+          const maxLevels = Number(process.env.MAX_LEVELS || "5");
+          const githubToken = String(process.env.GITHUB_TOKEN || "");
+          const repository = String(process.env.GITHUB_REPOSITORY || "");
+          const workflowFile = "railway-acquisition-until-success.yml";
+
+          if (!base.startsWith("https://")) throw new Error("RAILWAY_WORKER_URL must be an https:// Railway domain.");
+          if (!triggerSecret) throw new Error("RAILWAY_TRIGGER_SECRET is empty.");
+          if (!githubToken || !repository) throw new Error("GitHub workflow-disable credentials are unavailable.");
+          if (![1, 5, 10].includes(maxLevels)) throw new Error("MAX_LEVELS must be 1, 5, or 10.");
+
+          const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          async function readJson(response, context) {
+            const raw = await response.text();
+            let value;
+            try { value = raw ? JSON.parse(raw) : {}; }
+            catch { value = { response: raw.slice(0, 500) }; }
+            if (!response.ok) {
+              throw new Error(context + " failed with HTTP " + response.status + ": " + JSON.stringify(value));
+            }
+            return value;
+          }
+
+          const triggerResponse = await fetch(base + "/run", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-gdla-trigger-token": triggerSecret
+            },
+            body: JSON.stringify({ maxLevels, discover: false }),
+            signal: AbortSignal.timeout(30_000)
+          });
+          if (triggerResponse.status !== 202) {
+            await readJson(triggerResponse, "Railway acquisition trigger");
+            throw new Error("Railway trigger did not return HTTP 202.");
+          }
+          const trigger = await readJson(triggerResponse, "Railway acquisition trigger");
+          const jobId = String(trigger.jobId || "");
+          if (!jobId) throw new Error("Railway accepted the request without returning a job ID.");
+          console.log("RAILWAY_BATCH_ACCEPTED " + JSON.stringify({ jobId, maxLevels, accepted: trigger.accepted }));
+
+          const deadline = Date.now() + 40 * 60 * 1000;
+          let completedRun = null;
+          while (Date.now() < deadline) {
+            const statusResponse = await fetch(base + "/status", {
+              headers: { "x-gdla-trigger-token": triggerSecret },
+              signal: AbortSignal.timeout(20_000)
+            });
+            const status = await readJson(statusResponse, "Railway status check");
+            const lastRun = status.lastRun;
+
+            if (lastRun?.id === jobId && lastRun.status === "completed") {
+              completedRun = lastRun;
+              break;
+            }
+            if (lastRun?.id === jobId && lastRun.status === "failed") {
+              throw new Error("Railway acquisition batch failed: " + String(lastRun.error || "Unknown worker error"));
+            }
+            await sleep(5_000);
+          }
+
+          if (!completedRun) {
+            throw new Error("Timed out waiting for Railway batch " + jobId + " to finish. The next scheduled cycle can inspect the worker again.");
+          }
+
+          const acquisition = completedRun.result?.acquisition || {};
+          const acquired = Number(acquisition.acquired || 0);
+          console.log("GDLA_ACQUISITION_CYCLE_RESULT " + JSON.stringify({
+            jobId,
+            requests: Number(acquisition.requests || 0),
+            acquired,
+            unavailable: Number(acquisition.unavailable || 0),
+            errors: Number(acquisition.errors || 0),
+            queueEmpty: Boolean(completedRun.result?.queueEmpty),
+            stopReason: acquisition.stopReason || null
+          }));
+
+          if (acquired > 0) {
+            const disableUrl = "https://api.github.com/repos/" + repository +
+              "/actions/workflows/" + workflowFile + "/disable";
+            const disableResponse = await fetch(disableUrl, {
+              method: "PUT",
+              headers: {
+                "accept": "application/vnd.github+json",
+                "authorization": "Bearer " + githubToken,
+                "x-github-api-version": "2022-11-28"
+              },
+              signal: AbortSignal.timeout(20_000)
+            });
+            if (disableResponse.status !== 204) {
+              const detail = (await disableResponse.text()).slice(0, 500);
+              throw new Error("A level was imported, but GitHub could not disable the retry workflow (HTTP " +
+                disableResponse.status + "): " + detail);
+            }
+            console.log("GDLA_FIRST_IMPORT_CONFIRMED " + acquired +
+              " level(s) imported. This workflow has disabled itself; no further scheduled acquisition batches will run.");
+          } else {
+            console.log("No playable level was imported in this cycle. The workflow remains enabled and will retry at the next 15-minute schedule. Unavailable levels remain subject to the worker's six-hour cooldown.");
+          }
+          NODE
