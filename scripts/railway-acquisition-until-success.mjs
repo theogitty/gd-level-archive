@@ -63,6 +63,23 @@ async function main() {
     throw new Error("MAX_LEVELS must be 1, 5, or 10.");
   }
 
+  const workflowInfoResponse = await fetch(
+    "https://api.github.com/repos/" + repository + "/actions/workflows/" + workflowFile,
+    {
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: "Bearer " + githubToken,
+        "x-github-api-version": "2022-11-28",
+      },
+      signal: AbortSignal.timeout(20_000),
+    }
+  );
+  const workflowInfo = await readJson(workflowInfoResponse, "GitHub workflow state check");
+  if (workflowInfo.state !== "active") {
+    console.log("Retry workflow is not active (" + String(workflowInfo.state) + "); skipping this queued run.");
+    return;
+  }
+
   const triggerResponse = await fetch(base + "/run", {
     method: "POST",
     headers: {
