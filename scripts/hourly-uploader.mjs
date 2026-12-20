@@ -159,7 +159,29 @@ try{
  const selected=pending.filter(x=>isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)||Number(b.likes||0)-Number(a.likes||0)||Number(a.submitted_at||0)-Number(b.submitted_at||0)||String(a.level_id).localeCompare(String(b.level_id))).slice(0,MAX_LEVELS_PER_RUN);
  if(!selected.length){await finish("empty");console.log("No eligible pending level with imported full data is waiting.");process.exit(0)}
  const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
- const lr=await fetch(limitUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)});const limitText=await lr.text();let ld;try{ld=JSON.parse(limitText)}catch{throw Error("Internet Archive check_limit returned invalid JSON; refusing to upload.")}if(!lr.ok||!ld||typeof ld!=="object"||!Object.hasOwn(ld,"over_limit")||Number(ld.over_limit)!==0||Number(ld.detail?.rationing_engaged||0)>0){await finish("paused:archive-org-limit");console.log("Internet Archive queue is over limit, rationing, or the limit response is not verifiable; no upload attempted.");process.exit(0)}
+ const lr=await fetch(limitUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)});
+ const limitText=await lr.text();
+ let ld=null;
+ try{ld=limitText?JSON.parse(limitText):null}catch{}
+ const limitOverRaw=ld&&typeof ld==="object"?ld.over_limit:undefined;
+ const limitOverValue=limitOverRaw===undefined?null:Number(limitOverRaw);
+ const rationingRaw=ld&&typeof ld==="object"?ld.detail?.rationing_engaged:undefined;
+ const rationingValue=rationingRaw===undefined?null:Number(rationingRaw);
+ const limitCheckVerified=lr.ok&&!!ld&&typeof ld==="object"&&Object.hasOwn(ld,"over_limit")&&limitOverValue===0;
+ const limitReason=!lr.ok?"http_"+lr.status:!ld||typeof ld!=="object"?"invalid_json":!Object.hasOwn(ld,"over_limit")?"missing_over_limit":limitOverValue!==0?"over_limit":rationingValue!==null&&rationingValue>0?"rationing_engaged":null;
+ console.log("INTERNET_ARCHIVE_LIMIT_CHECK "+JSON.stringify({
+  httpStatus:lr.status,httpOk:lr.ok,contentType:lr.headers.get("content-type"),
+  responseBytes:Buffer.byteLength(limitText),responseKeys:ld&&typeof ld==="object"?Object.keys(ld).slice(0,12):[],
+  overLimit:limitOverRaw===undefined?null:limitOverRaw,
+  rationingEngaged:rationingRaw===undefined?null:rationingRaw,
+  verified:limitCheckVerified,reason:limitReason
+ }));
+ if(!limitCheckVerified||(rationingValue!==null&&rationingValue>0)){
+  const pauseReason=limitReason||"rationing_engaged";
+  await finish("paused:archive-org-limit:"+pauseReason);
+  console.log("Internet Archive is not accepting this upload batch ("+pauseReason+"); no upload attempted.");
+  process.exit(0);
+ }
  // Fetch and process each selected payload inside its own item-level error boundary.
  // A disappearing or unreadable row must not abort the rest of the batch.
  let uploaded=0,unchanged=0,failed=0,deferredForBudget=0;
