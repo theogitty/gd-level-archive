@@ -1,8 +1,6 @@
 name: Trigger Railway GDLA acquisition
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       max_levels:
@@ -29,7 +27,7 @@ concurrency:
 
 jobs:
   trigger:
-    if: vars.RAILWAY_ACQUISITION_ENABLED == 'true' && (github.event_name != 'schedule' || vars.RAILWAY_ACQUISITION_SCHEDULE_ENABLED == 'true')
+    if: vars.RAILWAY_ACQUISITION_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
