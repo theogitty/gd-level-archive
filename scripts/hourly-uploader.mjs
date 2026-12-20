@@ -1,18 +1,20 @@
 // Hourly Internet Archive uploader. Runs on GitHub Actions (Node 22).
 import { deflateSync, gzipSync, gunzipSync } from "node:zlib";
 import { archiveContentFingerprint, listArchiveVersions, nextArchiveVersion, versionedArchiveFilename, describeArchiveLevel } from "./archive-version-utils.mjs";
+import { supabaseOffsetPage } from "./supabase-offset-pagination.mjs";
 const base=process.env.SUPABASE_URL, key=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
 const access=process.env.IA_S3_ACCESS_KEY, secret=process.env.IA_S3_SECRET_KEY;
 if(!base||!key||!access||!secret)throw Error("Missing required repository secrets: SUPABASE_URL, SUPABASE_SECRET_KEY, IA_S3_ACCESS_KEY, IA_S3_SECRET_KEY.");
 // New sb_secret_ keys belong in apikey only; legacy service-role JWTs also support Authorization.
 const headers={apikey:key,...(key.startsWith("sb_secret_")?{}:{authorization:"Bearer "+key}),"content-type":"application/json"};
 async function rest(path,opts={}){
+ const target = path instanceof URL ? path.toString() : base+"/rest/v1/"+path;
  const method=String(opts.method||"GET").toUpperCase();
  const retryReads=method==="GET";
  let lastError=null;
  for(let attempt=0;attempt<(retryReads?3:1);attempt++){
   try{
-   const r=await fetch(base+"/rest/v1/"+path,{...opts,headers:{...headers,...opts.headers},signal:opts.signal||AbortSignal.timeout(45000)});
+   const r=await fetch(target,{...opts,headers:{...headers,...opts.headers},signal:opts.signal||AbortSignal.timeout(45000)});
    const t=await r.text();
    if(!r.ok){
     let code=null;try{code=JSON.parse(t)?.code||null}catch{}
@@ -144,8 +146,11 @@ if(isForced){
 }
 try{
  const pending=[];
+ const pendingUrl = new URL("/rest/v1/levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at&status=eq.pending&level_data=not.is.null&order=likes.desc.nullslast,submitted_at.asc",base);
  for(let offset=0;offset<10000;offset+=1000){
-  const page=await rest("levels?select=level_id,source_url,submitted_at,title,likes,metadata_json,last_checked_at&status=eq.pending&level_data=not.is.null&order=likes.desc.nullslast,submitted_at.asc&limit=1000",{headers:{"range-unit":"items","range":offset+"-"+(offset+999)}});
+  const pageUrl=supabaseOffsetPage(pendingUrl,offset,1000);
+  const page=await rest(pageUrl);
+  if(!Array.isArray(page))throw Error("Supabase pending queue page was not an array.");
   pending.push(...page);if(page.length<1000)break;
  }
  const cutoff=Date.now()-RETRY_COOLDOWN_HOURS*3600000;

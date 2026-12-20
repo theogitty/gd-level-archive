@@ -4,6 +4,7 @@
 // never creates new queue entries, and never uploads to Internet Archive.
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
+import { supabaseOffsetPage } from "./supabase-offset-pagination.mjs";
 import { Readable } from "node:stream";
 import { gunzipSync, gzipSync, unzipSync, inflateSync, inflateRawSync } from "node:zlib";
 
@@ -310,13 +311,9 @@ function decodeRetroDatasetLevel(encoded) {
 }
 
 async function supabaseRead(path, offset, limit) {
-  const url = new URL("/rest/v1/" + path, SUPABASE_URL);
+  const url = supabaseOffsetPage(new URL("/rest/v1/" + path, SUPABASE_URL), offset, limit);
   const response = await fetch(url, {
-    headers: {
-      ...HEADERS,
-      "range-unit": "items",
-      range: offset + "-" + (offset + limit - 1),
-    },
+    headers: HEADERS,
     signal: AbortSignal.timeout(60_000),
   });
   const body = await response.text();
@@ -336,7 +333,6 @@ async function readPendingMissingData() {
       status: "eq.pending",
       level_data: "is.null",
       order: "level_id.asc",
-      limit: String(PAGE_SIZE),
     });
     const page = await supabaseRead("levels?" + params.toString(), offset, PAGE_SIZE);
     rows.push(...page);

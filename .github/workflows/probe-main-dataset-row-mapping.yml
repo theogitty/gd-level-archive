@@ -1,10 +1,5 @@
 name: Probe dataset row-index mapping
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/probe-main-dataset-row-mapping.mjs"
-      - ".github/workflows/probe-main-dataset-row-mapping.yml"
   workflow_dispatch:
 permissions:
   contents: read

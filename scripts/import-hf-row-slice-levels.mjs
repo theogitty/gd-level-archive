@@ -6,6 +6,7 @@
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { gunzipSync } from "node:zlib";
+import { supabaseOffsetPage } from "./supabase-offset-pagination.mjs";
 
 const base = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -35,9 +36,9 @@ async function readPending() {
     query.searchParams.set("select", "level_id,status,title,level_data,metadata_json");
     query.searchParams.set("status", "eq.pending");
     query.searchParams.set("order", "level_id.asc");
-    query.searchParams.set("limit", "1000");
-    const response = await fetch(query, {
-      headers: { ...dbHeaders, "range-unit": "items", range: offset + "-" + (offset + 999) },
+    const pageUrl = supabaseOffsetPage(query, offset, 1000);
+    const response = await fetch(pageUrl, {
+      headers: dbHeaders,
       signal: AbortSignal.timeout(30000),
     });
     const body = await response.text();

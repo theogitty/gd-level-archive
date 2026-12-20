@@ -29,6 +29,14 @@ jobs:
         run: node --check scripts/level-submission-worker.mjs
       - name: Check uploader JavaScript syntax
         run: node --check scripts/hourly-uploader.mjs
+      - name: Check Supabase offset pagination helper
+        run: |
+          node --check scripts/supabase-offset-pagination.mjs
+          node scripts/test-supabase-offset-pagination.mjs
+          node --check scripts/import-hf-row-slice-levels.mjs
+          node --check scripts/check-hf-coverage.mjs
+          node --check scripts/probe-main-dataset-row-mapping.mjs
+          node --check scripts/probe-uploader-supabase-reads.mjs
       - name: Check archived-row cleanup syntax
         run: node --check scripts/purge-archived-levels.mjs
       - name: Check automatic acquisition workers without network requests
@@ -39,6 +47,8 @@ jobs:
           node scripts/import-hf-pending-dynamic.mjs --self-test
       - name: Check Railway retry schedule and trigger separation
         run: node scripts/check-railway-acquisition-schedule.mjs
+      - name: Check public-dataset import license gates
+        run: node scripts/check-dataset-import-gates.mjs
       - name: Test self-stopping Railway acquisition retry runner
         run: |
           node --check scripts/railway-acquisition-until-success.mjs

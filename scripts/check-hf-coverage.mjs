@@ -3,6 +3,7 @@
 // This script never imports level data or uploads anything.
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
+import { supabaseOffsetPage } from "./supabase-offset-pagination.mjs";
 
 const base = process.env.SUPABASE_URL;
 const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -21,9 +22,9 @@ async function readPending() {
     url.searchParams.set("select", "level_id,title");
     url.searchParams.set("status", "eq.pending");
     url.searchParams.set("order", "level_id.asc");
-    url.searchParams.set("limit", "1000");
-    const response = await fetch(url, {
-      headers: { ...headers, "range-unit": "items", range: offset + "-" + (offset + 999) },
+    const pageUrl = supabaseOffsetPage(url, offset, 1000);
+    const response = await fetch(pageUrl, {
+      headers,
       signal: AbortSignal.timeout(30000),
     });
     const text = await response.text();
