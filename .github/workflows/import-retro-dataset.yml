@@ -1,11 +1,12 @@
 name: Import verified retro dataset matches
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/import-retro-dataset-levels.mjs"
-      - ".github/workflows/import-retro-dataset.yml"
   workflow_dispatch:
+    inputs:
+      confirm_source_license:
+        description: "Confirm that you have permission to import and archive the source dataset(s) used by this workflow."
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: read
 concurrency:
@@ -13,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   import:
+    if: inputs.confirm_source_license == true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
