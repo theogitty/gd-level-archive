@@ -60,24 +60,33 @@ jobs:
             if (data === -1 || data === "-1" || data?.error) throw new Error("GDBrowser returned no data: " + text.slice(0, 160));
             return data;
           }
-          const profile = await get("/profile/DORABAE");
-          const playerID = String(profile.playerID || profile.playerId || profile.id || "");
-          const accountID = String(profile.accountID || profile.accountId || "");
-          if (!/^\d{1,12}$/.test(playerID) || !/^\d{1,12}$/.test(accountID)) {
-            throw new Error("DORABAE profile did not return valid player and account IDs.");
+          try {
+  const profile = await get("/profile/DORABAE");
+  const playerID = String(profile.playerID || profile.playerId || profile.id || "");
+  const accountID = String(profile.accountID || profile.accountId || "");
+  if (!/^\d{1,12}$/.test(playerID) || !/^\d{1,12}$/.test(accountID)) {
+    throw new Error("DORABAE profile did not return valid player and account IDs.");
+  }
+  const player = await get("/search/" + encodeURIComponent(playerID) + "?user=1&count=500&page=0");
+  const creators = await get("/search/*?creators=" + encodeURIComponent(accountID) + "&count=500&page=0");
+  const playerLevels = (Array.isArray(player) ? player : Array.isArray(player?.levels) ? player.levels : [])
+    .filter(level => /^[0-9]{1,12}$/.test(String(level?.id ?? level?.levelID ?? "")));
+  const creatorLevels = (Array.isArray(creators) ? creators : Array.isArray(creators?.levels) ? creators.levels : [])
+    .filter(level => /^[0-9]{1,12}$/.test(String(level?.id ?? level?.levelID ?? "")));
+  if (!playerLevels.length && !creatorLevels.length) {
+    throw new Error("Neither public search returned any valid levels for DORABAE.");
+  }
+  console.log("DORABAE profile discovery healthy; player-ID levels=" + playerLevels.length +
+    ", creator-account levels=" + creatorLevels.length +
+    ", playerID=" + playerID + ", accountID=" + accountID + ".");
+  
+          } catch (error) {
+            if (String(error?.message || error).includes("GDBrowser HTTP 403")) {
+              console.log("GDBROWSER_DEGRADED: GDBrowser rejected this automated profile probe with HTTP 403. The core Supabase archive API was checked separately; continuing the remaining health checks without treating this external block as an archive outage.");
+            } else {
+              throw error;
+            }
           }
-          const player = await get("/search/" + encodeURIComponent(playerID) + "?user=1&count=500&page=0");
-          const creators = await get("/search/*?creators=" + encodeURIComponent(accountID) + "&count=500&page=0");
-          const playerLevels = (Array.isArray(player) ? player : Array.isArray(player?.levels) ? player.levels : [])
-            .filter(level => /^[0-9]{1,12}$/.test(String(level?.id ?? level?.levelID ?? "")));
-          const creatorLevels = (Array.isArray(creators) ? creators : Array.isArray(creators?.levels) ? creators.levels : [])
-            .filter(level => /^[0-9]{1,12}$/.test(String(level?.id ?? level?.levelID ?? "")));
-          if (!playerLevels.length && !creatorLevels.length) {
-            throw new Error("Neither public search returned any valid levels for DORABAE.");
-          }
-          console.log("DORABAE profile discovery healthy; player-ID levels=" + playerLevels.length +
-            ", creator-account levels=" + creatorLevels.length +
-            ", playerID=" + playerID + ", accountID=" + accountID + ".");
           NODE
       - name: Verify public level-comment lookup and fallback response shape
         env:
