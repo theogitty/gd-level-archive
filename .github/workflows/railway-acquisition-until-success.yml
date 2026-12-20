@@ -45,7 +45,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           node --input-type=module <<'NODE'
-          const base = String(process.env.WORKER_URL || "").replace(/\\/+$/, "");
+          let base = String(process.env.WORKER_URL || "");
+          while (base.endsWith("/")) base = base.slice(0, -1);
           const triggerSecret = String(process.env.TRIGGER_SECRET || "");
           const maxLevels = Number(process.env.MAX_LEVELS || "5");
           const githubToken = String(process.env.GITHUB_TOKEN || "");
