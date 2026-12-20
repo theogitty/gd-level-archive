@@ -125,6 +125,10 @@ A separate audit compared the same 561 IDs against two metadata-only subsets in 
 
 The audit implementation is `scripts/hf-dataset-audit.mjs`, with workflow `.github/workflows/hf-dataset-audit.yml`. It scans metadata-only files, records queue-ID matches, and makes no writes to Supabase or Internet Archive.
 
+### Full-data dataset import safeguards
+
+The public metadata snapshots are used for read-only coverage analysis. The associated full-data datasets do not declare a clear redistribution licence in their Hugging Face metadata. The bulk full-data import workflows therefore have no automatic schedule or push trigger and require an explicit `confirm_source_license=true` manual dispatch input. Do not confirm that input unless the applicable dataset terms and rights to archive its level strings have been reviewed. The small `moferryt/gd_prompt_to_level` dataset currently declares MIT, but that label alone is not assumed to license underlying Geometry Dash content from other rights holders.
+
 ## Important operational constraints
 
 - Keep the existing Cloudflare Worker and D1 unchanged until the replacement is verified and reconciled.
