@@ -47,6 +47,8 @@ jobs:
           node scripts/import-hf-pending-dynamic.mjs --self-test
       - name: Check Railway retry schedule and trigger separation
         run: node scripts/check-railway-acquisition-schedule.mjs
+      - name: Check public-dataset import license gates
+        run: node scripts/check-dataset-import-gates.mjs
       - name: Test self-stopping Railway acquisition retry runner
         run: |
           node --check scripts/railway-acquisition-until-success.mjs
