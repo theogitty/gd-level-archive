@@ -37,6 +37,10 @@ jobs:
           node scripts/local-boomlings-fetch.mjs --self-test
           node --check scripts/import-hf-pending-dynamic.mjs
           node scripts/import-hf-pending-dynamic.mjs --self-test
+      - name: Test self-stopping Railway acquisition retry runner
+        run: |
+          node --check scripts/railway-acquisition-until-success.mjs
+          node scripts/railway-acquisition-until-success.mjs --self-test
       - name: Check official Boomlings probe without making a network request
         run: |
           node --check scripts/probe-boomlings-access.mjs
