@@ -17,6 +17,7 @@ for (let offset = 0; offset < 10000; offset += 1000) {
   const url = new URL(base + "/rest/v1/levels");
   url.searchParams.set("select", "level_id");
   url.searchParams.set("status", "eq.pending");
+  url.searchParams.set("order", "level_id.asc");
   const pageUrl = supabaseOffsetPage(url, offset, 1000);
   const response = await fetch(pageUrl, {
     headers,
