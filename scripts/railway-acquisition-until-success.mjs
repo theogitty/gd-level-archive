@@ -97,7 +97,7 @@ async function main() {
     const status = await readJson(statusResponse, "Railway status check");
     const outcome = interpretWorkerRun(status.lastRun, jobId);
 
-    if (outcome.state === "completed" || outcome.state === "success" || outcome.state === "retry") {
+    if (outcome.state === "success" || outcome.state === "retry") {
       completedOutcome = outcome;
       break;
     }
