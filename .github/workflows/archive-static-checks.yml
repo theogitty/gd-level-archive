@@ -39,6 +39,8 @@ jobs:
           node --check scripts/probe-uploader-supabase-reads.mjs
       - name: Check archived-row cleanup syntax
         run: node --check scripts/purge-archived-levels.mjs
+      - name: Check embedded JavaScript in archive health workflow
+        run: node scripts/check-archive-health-workflow.mjs
       - name: Check automatic acquisition workers without network requests
         run: |
           node --check scripts/local-boomlings-fetch.mjs
