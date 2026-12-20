@@ -29,7 +29,7 @@ HTTP endpoints:
 
 Example POST body: { "maxLevels": 1, "discover": false }
 
-maxLevels must be between 1 and 10. Normal scheduled batches use five. Catalogue discovery runs at most once every 30 minutes, even though the trigger runs every 15 minutes.
+maxLevels must be between 1 and 10. Normal retry batches use five. The self-stopping retry workflow sets `discover=false` so each cycle focuses on playable-data acquisition; catalogue discovery remains available on manual triggers and is rate-limited to at most once every 30 minutes.
 
 ## Railway setup
 
