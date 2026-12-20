@@ -3,6 +3,12 @@ on:
   schedule:
     # Run away from the top of the hour to reduce GitHub schedule congestion.
     - cron: "17 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/hourly-uploader.mjs"
+      - "scripts/supabase-offset-pagination.mjs"
+      - ".github/workflows/hourly-uploader.yml"
   workflow_dispatch:
     inputs:
       force_slot:
