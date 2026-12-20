@@ -6,7 +6,7 @@ const workflow = readFileSync(
   new URL("../.github/workflows/archive-health.yml", import.meta.url),
   "utf8"
 );
-const blocks = [...workflow.matchAll(/^ {10}node --input-type=module <<'NODE'\r?\n([\\s\\S]*?)^ {10}NODE$/gm)];
+const blocks = [...workflow.matchAll(/^ {10}node --input-type=module <<'NODE'\r?\n([\s\S]*?)^ {10}NODE$/gm)];
 assert.ok(blocks.length >= 2, "Expected to find embedded Node.js heredoc checks in archive-health.yml.");
 
 for (let index = 0; index < blocks.length; index++) {
