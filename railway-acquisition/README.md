@@ -65,6 +65,24 @@ This master switch enables manual workflow runs. Scheduled runs remain disabled 
 
 After the one-level manual test succeeds, add the second variable to enable one batch every 15 minutes. Set RAILWAY_ACQUISITION_ENABLED to false (or remove it) to disable both manual and scheduled triggers. A manual test uses max_levels=1 and discover=false.
 
+
+## Retry automatically until the first successful import
+
+The separate `railway-acquisition-until-success.yml` workflow retries acquisition without requiring repeated manual launches.
+
+It runs one bounded batch every 15 minutes, checks the authenticated worker `/status` endpoint for the completed batch result, and:
+- Leaves the workflow enabled when no playable levels were imported (including batches where Boomlings returned `-1` or the eligible queue is temporarily empty because of the six-hour cooldown).
+- Disables itself automatically as soon as the worker reports `acquisition.acquired > 0`. That means playable data was successfully imported into Supabase; the existing hourly Internet Archive uploader remains responsible for IA uploads.
+
+To opt in, keep the existing repository Actions variable `RAILWAY_ACQUISITION_ENABLED=true` and add a second repository Actions variable:
+
+- `RAILWAY_ACQUISITION_UNTIL_SUCCESS_ENABLED=true`
+
+The workflow reuses `RAILWAY_WORKER_URL` and `RAILWAY_TRIGGER_SECRET`; no additional secret is needed. It uses the workflow's `GITHUB_TOKEN` with `actions: write` solely to disable this workflow after the first successful import. The existing `RAILWAY_ACQUISITION_SCHEDULE_ENABLED` variable is unrelated and can remain unset/false.
+
+You can also start it manually from GitHub Actions. Scheduled batches use five levels; a manual run can select 1, 5, or 10. Set `RAILWAY_ACQUISITION_ENABLED=false` to stop it before success, or disable this workflow in the Actions UI. After a successful import, GitHub marks this workflow as disabled automatically.
+
+
 ## Recommended first live test
 
 1. Deploy the branch and attach the volume.
