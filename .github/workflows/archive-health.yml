@@ -42,7 +42,15 @@ jobs:
                 console.error("Archive health check failed:", x);
                 process.exit(1);
               }
-              console.log("Archive API healthy; pending=" + x.pending + ", uploaded=" + x.uploaded);
+              if (x.archiveCountVerified === true) {
+                if (!Number.isSafeInteger(x.archived) || x.archived < 1) {
+                  console.error("Lifetime archive count returned an unexpected value:", x);
+                  process.exit(1);
+                }
+                console.log("Archive API healthy; pending=" + x.pending + ", lifetime archived=" + x.archived + ".");
+              } else {
+                console.log("ARCHIVE_COUNT_DEGRADED: Internet Archive count could not be verified; database health remains available.");
+              }
             });
           '
       - name: Verify creator-account profile fallback with a known public profile
