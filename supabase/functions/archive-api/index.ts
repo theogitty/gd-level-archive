@@ -35,6 +35,10 @@ function archiveAdminAuthorized(req:Request){
 function hexDigest(value:ArrayBuffer){
  return [...new Uint8Array(value)].map(x=>x.toString(16).padStart(2,"0")).join("");
 }
+function normalizeRequesterId(value:unknown):string|null{
+ const id=String(value||"").trim().toLowerCase();
+ return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)?id:null;
+}
 function boomlingsHash1(encoded:string){
  let material="";
  if(encoded.length<41)material=encoded;
@@ -76,6 +80,25 @@ async function normalizeInput(v:string){
  const d=await gdb("/level/"+encodeURIComponent(id));
  return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
 }
+let archiveLevelCountCache:{count:number;checkedAt:number}|null=null;
+async function getArchivedLevelCount(){
+ const now=Date.now();
+ if(archiveLevelCountCache&&now-archiveLevelCountCache.checkedAt<5*60*1000)return archiveLevelCountCache;
+ const params=new URLSearchParams({
+  q:"_uploader_useritem:@gd_level_archive_ AND identifier:gd-level-archive-*",
+  output:"json",rows:"1",page:"1"
+ });
+ const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{
+  headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)
+ });
+ if(!response.ok)throw Error("Internet Archive advanced search returned HTTP "+response.status+".");
+ const result:any=await response.json();
+ const count=Number(result?.response?.numFound);
+ if(!Number.isSafeInteger(count)||count<0)throw Error("Internet Archive returned an invalid archived-level count.");
+ archiveLevelCountCache={count,checkedAt:now};
+ return archiveLevelCountCache;
+}
+
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response(null,{headers:cors});
  const url=new URL(req.url),path=url.pathname.replace(/\/$/,"");
@@ -86,7 +109,19 @@ Deno.serve(async(req)=>{
     db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","uploaded")
    ]);
    if(pending.error)throw pending.error;if(uploaded.error)throw uploaded.error;
-   return reply({ok:true,database:"reachable",pending:pending.count||0,uploaded:uploaded.count||0,checkedAt:new Date().toISOString()});
+   // Uploaded Supabase rows are intentionally purged after six hours. The
+   // Internet Archive item index is therefore the durable source of truth
+   // for the lifetime archived-level total.
+   let archived:number|null=null,archiveCountCheckedAt:string|null=null;
+   try{
+    const archiveCount=await getArchivedLevelCount();
+    archived=archiveCount.count;
+    archiveCountCheckedAt=new Date(archiveCount.checkedAt).toISOString();
+   }catch(error){console.error("archive-api archived-level count",error)}
+   return reply({
+    ok:true,database:"reachable",pending:pending.count||0,uploaded:uploaded.count||0,
+    archived,archiveCountVerified:archived!==null,archiveCountCheckedAt,checkedAt:new Date().toISOString()
+   });
   }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database health check failed."},503)}
  }
 
@@ -167,7 +202,7 @@ Deno.serve(async(req)=>{
    const queryEscapes=new Set(Array.from('+-!(){}[]^"~*?:/\\\\'));
    const escaped=[...rawQuery].map((character)=>queryEscapes.has(character)?"\\"+character:character).join("");
    const phrase='"'+escaped+'"';
-   const query='_uploader_useritem:@gd_level_archive_ AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
+   const query='_uploader_useritem:@gd_level_archive_ AND identifier:gd-level-archive-* AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
    const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
    for(const field of ["identifier","title","description","creator","date","downloads"])params.append("fl[]",field);
    const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{
@@ -190,15 +225,20 @@ Deno.serve(async(req)=>{
   try{
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
    const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
-   const {data,error}=await db.from("branch_scan_jobs")
+   const requesterId=normalizeRequesterId(url.searchParams.get("requesterId"));
+   const latestQuery=()=>db.from("branch_scan_jobs")
     .select("id,job_type,status,progress_json,error,created_at,updated_at,started_at,finished_at")
-    .contains("state_json",{requesterHash})
     .order("created_at",{ascending:false}).limit(1).maybeSingle();
-   if(error)throw error;
-   if(!data)return reply({ok:true,job:null});
+   let result=requesterId
+    ?await latestQuery().contains("state_json",{requesterId})
+    :await latestQuery().contains("state_json",{requesterHash});
+   // Preserve visibility of jobs created before browser IDs were introduced.
+   if(!result.error&&!result.data&&requesterId)result=await latestQuery().contains("state_json",{requesterHash});
+   if(result.error)throw result.error;
+   if(!result.data)return reply({ok:true,job:null});
    return reply({ok:true,job:{
-    id:data.id,type:data.job_type,status:data.status,progress:data.progress_json||{},error:data.error||null,
-    createdAt:data.created_at,updatedAt:data.updated_at,startedAt:data.started_at,finishedAt:data.finished_at
+    id:result.data.id,type:result.data.job_type,status:result.data.status,progress:result.data.progress_json||{},error:result.data.error||null,
+    createdAt:result.data.created_at,updatedAt:result.data.updated_at,startedAt:result.data.started_at,finishedAt:result.data.finished_at
    }});
   }catch(e){console.error("latest server job",e);return reply({ok:false,error:"Could not load the latest server process: "+String(e?.message||e).slice(0,200)},503)}
  }
@@ -506,6 +546,7 @@ Deno.serve(async(req)=>{
    const now=Date.now();
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
    const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
+   const requesterId=normalizeRequesterId(body.requesterId);
    const {count:recentCount,error:recentError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).gte("created_at",now-10*60*1000).contains("state_json",{requesterHash});
    if(recentError)throw recentError;
@@ -515,7 +556,7 @@ Deno.serve(async(req)=>{
    if(countError)throw countError;
    if((count||0)>=100)return reply({error:"The server job queue is full (100 active or waiting jobs). Try again after some jobs finish."},429);
    const state={
-    phase:"discover",requesterHash,inputQueue:items.map(item=>({item,attempts:0})),currentProfile:null,
+    phase:"discover",requesterHash,...(requesterId?{requesterId}:{}),inputQueue:items.map(item=>({item,attempts:0})),currentProfile:null,
     inputsProcessed:0,inputsTotal:items.length,profilesScanned:0,levelsDiscovered:0,warnings:[],
     summary:{added:0,duplicates:0,alreadyArchived:0,updateChecksQueued:0,deferred:0,unverified:0}
    };
@@ -558,6 +599,7 @@ Deno.serve(async(req)=>{
    const now=Date.now();
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
    const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
+   const requesterId=normalizeRequesterId(body.requesterId);
    const {count:recentCount,error:recentError}=await db.from("branch_scan_jobs")
     .select("id",{count:"exact",head:true}).gte("created_at",now-10*60*1000).contains("state_json",{requesterHash});
    if(recentError)throw recentError;
@@ -574,7 +616,7 @@ Deno.serve(async(req)=>{
     profileQueue.push({item,depth:0,attempts:0});
    }
    const state={
-    phase:"discover",requesterHash,profileQueue,queuedProfileKeys,processedProfileKeys:{},scannedPlayerIDs:{},
+    phase:"discover",requesterHash,...(requesterId?{requesterId}:{}),profileQueue,queuedProfileKeys,processedProfileKeys:{},scannedPlayerIDs:{},
     commentQueue:[],queuedCommentPages:{},levelsById:{},profilesScanned:0,levelsDiscovered:0,
     commentsScanned:0,warnings:[],reconcileOffset:0,
     summary:{added:0,duplicates:0,alreadyArchived:0,deferred:0,unverified:0}

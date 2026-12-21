@@ -108,11 +108,25 @@ forceUploadButton.addEventListener("click",async()=>{
  }catch(error){forceUploadStatus.textContent=error.message||String(error)}
  finally{manualUploadPassphrase.value="";forceUploadButton.disabled=false}
 });
-fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");healthLabel.textContent="Archive online · "+d.pending+" waiting · "+d.uploaded+" archived";}).catch(()=>{healthLabel.textContent="Archive status could not be checked right now.";});
+fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");const archived=Number.isSafeInteger(d.archived)&&d.archived>=0?d.archived.toLocaleString()+" archived":"archived count temporarily unavailable";healthLabel.textContent="Archive online · "+Number(d.pending||0).toLocaleString()+" waiting · "+archived;}).catch(()=>{healthLabel.textContent="Archive status could not be checked right now.";});
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
 const branchButton=document.getElementById("branchScan"),branchStatus=document.getElementById("branchStatus");
 const lastServerProcessButton=document.getElementById("viewLastServerProcess"),lastServerProcessStatus=document.getElementById("lastServerProcessStatus");
 const runServerNowButton=document.getElementById("runServerNow"),runServerNowStatus=document.getElementById("runServerNowStatus");
+function getServerRequesterId(){
+ const key="gdla:server-requester-id";
+ try{
+  const existing=localStorage.getItem(key)||"";
+  if(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(existing))return existing;
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const hex=[...bytes].map(value=>value.toString(16).padStart(2,"0")).join("");
+  const id=hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20);
+  localStorage.setItem(key,id);
+  return id;
+ }catch{return ""}
+}
+const serverRequesterId=getServerRequesterId();
 let lastBranchProfiles=[],activeBranchJobId=null,branchPollTimer=null,submissionPollTimer=null,latestServerProcessTimer=null;
 
 function formatLatestServerProcess(job){
@@ -148,7 +162,8 @@ async function refreshLatestServerProcess(showLoading=true){
  lastServerProcessButton.disabled=true;
  if(showLoading)lastServerProcessStatus.textContent="Checking the server for your latest process…";
  try{
-  const response=await fetch(API+"/jobs/latest",{cache:"no-store"});
+  const latestUrl=API+"/jobs/latest"+(serverRequesterId?"?requesterId="+encodeURIComponent(serverRequesterId):"");
+  const response=await fetch(latestUrl,{cache:"no-store"});
   const payload=await response.json();
   if(!response.ok||!payload.ok)throw Error(payload.error||"Could not retrieve the latest server process.");
   if(!payload.job){
@@ -196,7 +211,10 @@ runServerNowButton.addEventListener("click",async()=>{
   runServerNowStatus.textContent=messages.join(" ");
   await refreshLatestServerProcess(true);
  }catch(error){
-  runServerNowStatus.textContent="Could not run the server now: "+String(error?.message||error);
+  const message=String(error?.message||error);
+  runServerNowStatus.textContent=message.includes("GITHUB_ACTIONS_TOKEN")
+   ?"Immediate dispatch is not configured (GITHUB_ACTIONS_TOKEN is missing). Your saved jobs are not cancelled; scheduled workers still check the queues every five minutes."
+   :"Could not run the server now: "+message+". Any saved jobs remain queued for the scheduled workers.";
  }finally{
   runServerNowButton.disabled=false;
  }
@@ -336,7 +354,7 @@ form.addEventListener("submit",async e=>{
   lastBranchProfiles=entries.filter(item=>item.kind==="profile"||item.kind==="profileAccount");
   branchButton.disabled=lastBranchProfiles.length===0;
   status.textContent="Sending your request to the server…";
-  const response=await fetch(API+"/levels/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items:entries})});
+  const response=await fetch(API+"/levels/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({items:entries,requesterId:serverRequesterId})});
   const payload=await response.json();
   if(!response.ok||!payload.ok||!payload.jobId)throw Error(payload.error||"The server could not save this submission.");
   try{localStorage.setItem("gdla:last-submission-job",payload.jobId)}catch{}
@@ -444,7 +462,7 @@ branchButton.addEventListener("click",async()=>{
  try{
   const response=await fetch(API+"/branch/jobs",{
    method:"POST",headers:{"content-type":"application/json"},
-   body:JSON.stringify({profiles})
+   body:JSON.stringify({profiles,requesterId:serverRequesterId})
   });
   const payload=await response.json();
   if(!response.ok||!payload.ok)throw Error(payload.error||"The server could not queue this branch scan.");

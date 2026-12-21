@@ -69,3 +69,5 @@ jobs:
         run: node scripts/test-gdlvl-format.mjs
       - name: Check frontend JavaScript syntax
         run: node scripts/check-html.mjs
+      - name: Test archive counter and server process tracking
+        run: node scripts/test-server-status-tracking.mjs
