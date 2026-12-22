@@ -40,6 +40,11 @@ try {
   assert.equal(health.adminTokenConfigured, true);
   assert.equal(health.triggerTokenConfigured, true);
   assert.equal(health.persistentVolumeAttached, true);
+  assert.equal(health.catalogueDiscoveryVersion, 2);
+  assert.equal(health.discoveryOnlySupported, true);
+  assert.ok(health.catalogueDiscoverySurfaces.includes("lists"));
+  assert.ok(health.catalogueDiscoverySurfaces.includes("gauntlets"));
+  assert.ok(health.catalogueDiscoverySurfaces.includes("map-packs"));
 
   const statusWithoutToken = await fetch(base + "/status");
   assert.equal(statusWithoutToken.status, 401);
@@ -67,7 +72,27 @@ try {
   });
   assert.equal(rejectedOversizedRun.status, 400);
 
-  console.log("SERVER SELF-TEST PASSED: health, auth, status, and bounded-run validation; no acquisition was started.");
+  const rejectedInvalidDiscoveryOnly = await fetch(base + "/run", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-gdla-trigger-token": triggerSecret
+    },
+    body: JSON.stringify({ maxLevels: 1, discover: true, discoveryOnly: "yes" })
+  });
+  assert.equal(rejectedInvalidDiscoveryOnly.status, 400);
+
+  const rejectedConflictingDiscoveryOnly = await fetch(base + "/run", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-gdla-trigger-token": triggerSecret
+    },
+    body: JSON.stringify({ maxLevels: 1, discover: false, discoveryOnly: true })
+  });
+  assert.equal(rejectedConflictingDiscoveryOnly.status, 400);
+
+  console.log("SERVER SELF-TEST PASSED: health, auth, status, bounded-run and discovery-only validation; no acquisition was started.");
 } finally {
   child.kill("SIGTERM");
   await Promise.race([
