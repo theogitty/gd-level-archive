@@ -1,0 +1,40 @@
+name: GDLA automatic public catalogue discovery
+
+on:
+  schedule:
+    - cron: "19 */2 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "railway-acquisition/worker.mjs"
+      - "railway-acquisition/server.mjs"
+      - "scripts/railway-catalogue-discovery.mjs"
+      - ".github/workflows/railway-catalogue-discovery.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gdla-railway-acquisition-trigger
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    if: vars.RAILWAY_ACQUISITION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Validate Railway trigger configuration
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+          TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
+        run: |
+          test -n "$WORKER_URL" || { echo "Missing repository secret RAILWAY_WORKER_URL"; exit 1; }
+          test -n "$TRIGGER_SECRET" || { echo "Missing repository secret RAILWAY_TRIGGER_SECRET"; exit 1; }
+
+      - name: Run bounded discovery without starting playable downloads
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+          TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
+        run: node scripts/railway-catalogue-discovery.mjs
