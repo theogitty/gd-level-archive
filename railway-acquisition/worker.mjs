@@ -18,7 +18,7 @@ const ARCHIVE_API = "https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archi
 const REQUEST_DELAY_MS = 5_000;
 const CATALOGUE_DELAY_MS = 3_000;
 // A dedicated GitHub schedule runs catalogue discovery every two hours.
-const DISCOVERY_INTERVAL_MS = 2 * 60 * 60 * 1_000;
+const DISCOVERY_INTERVAL_MS = 90 * 60 * 1_000;
 const GAUNTLET_REFRESH_MS = 24 * 60 * 60 * 1_000;
 const MAX_LIST_PAGES_PER_CYCLE = 20;
 const STATE_DIRECTORY = resolve(process.env.GDLA_STATE_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || resolve(process.cwd(), "data"));
@@ -69,8 +69,10 @@ const CATALOGUE_SORTS = [
   { type: 4, name: "recent-coin-levels", stateKey: "filter:recent-coin-levels", coins: 1 },
   { type: 4, name: "recent-original-levels", stateKey: "filter:recent-original-levels", original: 1 },
   { type: 4, name: "recent-epic", stateKey: "filter:recent-epic", epic: 1 },
-  { type: 4, name: "recent-legendary", stateKey: "filter:recent-legendary", legendary: 1 },
-  { type: 4, name: "recent-mythic", stateKey: "filter:recent-mythic", mythic: 1 },
+  // The documented parameter names are swapped: mythic=1 filters Legendary,
+  // while legendary=1 filters Mythic.
+  { type: 4, name: "recent-legendary", stateKey: "filter:recent-legendary", mythic: 1 },
+  { type: 4, name: "recent-mythic", stateKey: "filter:recent-mythic", legendary: 1 },
 ];
 const LIST_DIRECTORY_SORTS = [
   { type: 4, name: "lists-recent", stateKey: "lists:4" },
