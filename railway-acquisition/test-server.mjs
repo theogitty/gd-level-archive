@@ -40,6 +40,11 @@ try {
   assert.equal(health.adminTokenConfigured, true);
   assert.equal(health.triggerTokenConfigured, true);
   assert.equal(health.persistentVolumeAttached, true);
+  assert.equal(health.catalogueDiscoveryVersion, 2);
+  assert.equal(health.discoveryOnlySupported, true);
+  assert.ok(health.catalogueDiscoverySurfaces.includes("lists"));
+  assert.ok(health.catalogueDiscoverySurfaces.includes("gauntlets"));
+  assert.ok(health.catalogueDiscoverySurfaces.includes("map-packs"));
 
   const statusWithoutToken = await fetch(base + "/status");
   assert.equal(statusWithoutToken.status, 401);
