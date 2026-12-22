@@ -4,13 +4,6 @@ on:
   schedule:
     - cron: "19 */2 * * *"
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "railway-acquisition/worker.mjs"
-      - "railway-acquisition/server.mjs"
-      - "scripts/railway-catalogue-discovery.mjs"
-      - ".github/workflows/railway-catalogue-discovery.yml"
 
 permissions:
   contents: read
