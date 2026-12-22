@@ -10,6 +10,8 @@ on:
       - "scripts/check-railway-acquisition-schedule.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
       - ".github/workflows/railway-catalogue-discovery.yml"
+      - ".github/workflows/railway-acquisition-until-success.yml"
+      - ".github/workflows/railway-acquisition-trigger.yml"
   pull_request:
     branches:
       - main
@@ -19,6 +21,8 @@ on:
       - "scripts/check-railway-acquisition-schedule.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
       - ".github/workflows/railway-catalogue-discovery.yml"
+      - ".github/workflows/railway-acquisition-until-success.yml"
+      - ".github/workflows/railway-acquisition-trigger.yml"
   workflow_dispatch:
 
 permissions:
