@@ -371,6 +371,7 @@ function parseListDirectoryResponse(responseText, httpStatus, sort) {
       creator: String(fields[50] || creators.get(creatorId) || "").slice(0, 100),
       downloads: Number(fields[10] || 0) || 0,
       likes: Number(fields[14] || 0) || 0,
+      levelIds: String(fields[51] || "").split(",").filter((value) => /^\\d{1,12}$/.test(value)),
       sourceType: sort.type,
       sourceName: sort.name,
     });
