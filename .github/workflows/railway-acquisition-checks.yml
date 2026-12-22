@@ -6,13 +6,19 @@ on:
       - railway-acquisition-worker
     paths:
       - "railway-acquisition/**"
+      - "scripts/railway-catalogue-discovery.mjs"
+      - "scripts/check-railway-acquisition-schedule.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
+      - ".github/workflows/railway-catalogue-discovery.yml"
   pull_request:
     branches:
       - main
     paths:
       - "railway-acquisition/**"
+      - "scripts/railway-catalogue-discovery.mjs"
+      - "scripts/check-railway-acquisition-schedule.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
+      - ".github/workflows/railway-catalogue-discovery.yml"
   workflow_dispatch:
 
 permissions:
@@ -21,6 +27,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     defaults:
       run:
         working-directory: railway-acquisition
@@ -34,5 +41,42 @@ jobs:
           node --check server.mjs
           node --check worker.mjs
           node --check test-server.mjs
-      - name: Offline self-test
+          node --check ../scripts/railway-catalogue-discovery.mjs
+      - name: Offline worker and server self-tests
         run: npm test
+      - name: Offline scheduled catalogue runner self-test
+        run: node ../scripts/railway-catalogue-discovery.mjs --self-test
+      - name: Verify Railway schedule guards
+        run: node ../scripts/check-railway-acquisition-schedule.mjs
+      - name: Verify the deployed Railway worker has catalogue discovery v2
+        if: github.event_name == 'push' && github.ref == 'refs/heads/railway-acquisition-worker'
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$WORKER_URL" || { echo "RAILWAY_WORKER_URL is not configured."; exit 1; }
+          base="${WORKER_URL%/}"
+          for attempt in $(seq 1 36); do
+            status="$(curl --silent --show-error --max-time 10 --output /tmp/gdla-worker-health.json --write-out '%{http_code}' "$base/health" || true)"
+            if [ "$status" = "200" ] && node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              try {
+                const health = JSON.parse(readFileSync("/tmp/gdla-worker-health.json", "utf8"));
+                const required = ["ranked-tabs", "search-filters", "daily-weekly-event", "lists", "gauntlets", "map-packs"];
+                if (health.ok === true && health.catalogueDiscoveryVersion === 2 &&
+                    health.discoveryOnlySupported === true && health.persistentVolumeAttached === true &&
+                    required.every((surface) => health.catalogueDiscoverySurfaces?.includes(surface))) {
+                  console.log("Railway worker reports catalogue discovery v2 and all requested public surfaces.");
+                  process.exit(0);
+                }
+              } catch {}
+              process.exit(1);
+            '; then
+              exit 0
+            fi
+            echo "Waiting for Railway to finish deploying catalogue discovery v2 (attempt $attempt/36; HTTP $status)."
+            sleep 10
+          done
+          echo "Railway did not report catalogue discovery v2 within six minutes."
+          cat /tmp/gdla-worker-health.json 2>/dev/null || true
+          exit 1
