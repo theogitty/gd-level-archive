@@ -66,7 +66,10 @@ const server = createServer(async (request, response) => {
       running,
       adminTokenConfigured: Boolean(process.env.GDLA_ADMIN_TOKEN),
       triggerTokenConfigured: Boolean(TRIGGER_SECRET),
-      persistentVolumeAttached: Boolean(process.env.RAILWAY_VOLUME_MOUNT_PATH)
+      persistentVolumeAttached: Boolean(process.env.RAILWAY_VOLUME_MOUNT_PATH),
+      catalogueDiscoveryVersion: 2,
+      catalogueDiscoverySurfaces: ["ranked-tabs", "search-filters", "daily-weekly-event", "lists", "gauntlets", "map-packs"],
+      discoveryOnlySupported: true
     });
     return;
   }
@@ -108,12 +111,21 @@ const server = createServer(async (request, response) => {
     }
     const maxLevels = Number(body.maxLevels ?? process.env.MAX_LEVELS_PER_RUN ?? 5);
     const discover = body.discover !== false;
+    const discoveryOnly = body.discoveryOnly === true;
     if (!Number.isSafeInteger(maxLevels) || maxLevels < 1 || maxLevels > 10) {
       sendJson(response, 400, { error: "maxLevels must be an integer from 1 to 10." });
       return;
     }
     if (typeof discover !== "boolean") {
       sendJson(response, 400, { error: "discover must be a boolean." });
+      return;
+    }
+    if (body.discoveryOnly !== undefined && typeof body.discoveryOnly !== "boolean") {
+      sendJson(response, 400, { error: "discoveryOnly must be a boolean." });
+      return;
+    }
+    if (discoveryOnly && !discover) {
+      sendJson(response, 400, { error: "discoveryOnly requires discover=true." });
       return;
     }
     if (running) {
@@ -127,7 +139,7 @@ const server = createServer(async (request, response) => {
     }
 
     const jobId = new Date().toISOString();
-    const options = { maxLevels, discover };
+    const options = { maxLevels, discover, discoveryOnly };
     running = true;
     currentJob = jobId;
     lastRun = { id: jobId, status: "running", startedAt: jobId, options };

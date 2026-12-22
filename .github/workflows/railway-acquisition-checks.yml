@@ -6,13 +6,19 @@ on:
       - railway-acquisition-worker
     paths:
       - "railway-acquisition/**"
+      - "scripts/railway-catalogue-discovery.mjs"
+      - "scripts/check-railway-acquisition-schedule.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
+      - ".github/workflows/railway-catalogue-discovery.yml"
   pull_request:
     branches:
       - main
     paths:
       - "railway-acquisition/**"
+      - "scripts/railway-catalogue-discovery.mjs"
+      - "scripts/check-railway-acquisition-schedule.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
+      - ".github/workflows/railway-catalogue-discovery.yml"
   workflow_dispatch:
 
 permissions:
@@ -34,5 +40,10 @@ jobs:
           node --check server.mjs
           node --check worker.mjs
           node --check test-server.mjs
-      - name: Offline self-test
+          node --check ../scripts/railway-catalogue-discovery.mjs
+      - name: Offline worker and server self-tests
         run: npm test
+      - name: Offline scheduled catalogue runner self-test
+        run: node ../scripts/railway-catalogue-discovery.mjs --self-test
+      - name: Verify Railway schedule guards
+        run: node ../scripts/check-railway-acquisition-schedule.mjs

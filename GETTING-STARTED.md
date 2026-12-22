@@ -18,6 +18,18 @@ You do not need to configure GitHub, Supabase, Cloudflare, or API keys for norma
 
 Website: https://theogitty.github.io/gd-level-archive/
 
+## Automatic server-side discovery of public Geometry Dash levels
+
+The Railway worker has a separate automatic **GDLA automatic public catalogue discovery** schedule. It runs every two hours and continues even after the first-import playable-data retry workflow stops itself.
+
+It checks the public Featured and recent feeds, most-liked, most-downloaded, trending, Magic, Awarded, Hall of Fame and GD World feeds; current and historical Daily, Weekly and Event levels; rated/unrated, difficulty, demon difficulty, level length, platformer, two-player, verified-coin, original, Epic, Legendary and Mythic filters; public Lists and the levels inside those Lists; Gauntlets; and Map Packs. It refreshes current surfaces while keeping independent persistent page cursors to work through older pages and collections over time.
+
+These automatic scans add metadata-only rows to the pending database queue. They do not download level files, mark anything archived, or upload to Internet Archive. The separate playable-data worker can later attempt eligible pending rows, and the hourly uploader only archives a fully validated playable file.
+
+The official public level-search endpoint exposes a **most-downloaded** ranking, not a separate public views counter. GDLA uses downloads as the available engagement signal, alongside most-liked/trending and chronological discovery. It does not claim downloads are actual views. Personal/followed/friends-only feeds, private/unlisted levels and moderator-only queues are excluded because they are not publicly enumerable without account access.
+
+The discovery schedule uses the already configured Railway worker URL and trigger secret; it requires no new key or extra setup. Open **GitHub Actions → GDLA automatic public catalogue discovery** to inspect its run history or manually dispatch one scan. Discovery and playable downloads stop on Boomlings/Cloudflare blocking or rate limits; there are no proxies, network rotations or restriction bypasses.
+
 ## Search archived levels and inspect revisions
 
 Use **Search archived levels** to search the GDLA Internet Archive collection by level title, creator, description, or numeric level ID. Click a result title to open its version history. The panel lists each archived .gdlvl revision, its size and archive modification time, links directly to download each version, and includes a link to the stable Internet Archive item.

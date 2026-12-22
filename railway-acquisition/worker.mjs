@@ -8,12 +8,19 @@ import { resolve } from "node:path";
 
 const BOOMLINGS_URL = "https://www.boomlings.com/database/downloadGJLevel22.php";
 const CATALOGUE_URL = "https://www.boomlings.com/database/getGJLevels21.php";
+const LISTS_URL = "https://www.boomlings.com/database/getGJLevelLists.php";
+const MAP_PACKS_URL = "https://www.boomlings.com/database/getGJMapPacks21.php";
+const GAUNTLETS_URL = "https://www.boomlings.com/database/getGJGauntlets21.php";
+const CONTENT_STATUS_URL = "https://www.boomlings.com/database/getGJContentStatus.php";
 const COMMON_SECRET = "Wmfd2893gb7";
 const HASH_SALT = "xI25fpAapCQg";
 const ARCHIVE_API = "https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const REQUEST_DELAY_MS = 5_000;
 const CATALOGUE_DELAY_MS = 3_000;
-const DISCOVERY_INTERVAL_MS = 30 * 60 * 1_000;
+// A dedicated GitHub schedule runs catalogue discovery every two hours.
+const DISCOVERY_INTERVAL_MS = 90 * 60 * 1_000;
+const GAUNTLET_REFRESH_MS = 24 * 60 * 60 * 1_000;
+const MAX_LIST_PAGES_PER_CYCLE = 20;
 const STATE_DIRECTORY = resolve(process.env.GDLA_STATE_DIR || process.env.RAILWAY_VOLUME_MOUNT_PATH || resolve(process.cwd(), "data"));
 const DISCOVERY_STATE_PATH = resolve(STATE_DIRECTORY, "gdla-discovery-state.json");
 const CATALOGUE_SORTS = [
@@ -21,21 +28,58 @@ const CATALOGUE_SORTS = [
   { type: 2, name: "most-liked" },
   { type: 1, name: "most-downloaded" },
   { type: 3, name: "trending" },
-  { type: 6, name: "featured" },
+  { type: 6, name: "featured", keepScanning: true },
   { type: 7, name: "magic" },
   { type: 11, name: "awarded" },
   { type: 16, name: "hall-of-fame" },
   { type: 15, name: "gd-world-liked" },
   { type: 17, name: "gd-world-featured" },
-  { type: 21, name: "daily-history" },
-  { type: 22, name: "weekly-history" },
-  { type: 23, name: "event-history" },
-  { type: 28, name: "gd-lite-weekly" },
-  { type: 29, name: "gd-lite-bonus" },
+  { type: 21, name: "daily-current-and-history", keepScanning: true },
+  { type: 22, name: "weekly-current-and-history", keepScanning: true },
+  { type: 23, name: "event-current-and-history", keepScanning: true },
+  { type: 28, name: "gd-lite-weekly", keepScanning: true },
+  { type: 29, name: "gd-lite-bonus", keepScanning: true },
   { type: 31, name: "hyped" },
   { type: 32, name: "past-daily-history" },
   { type: 33, name: "past-weekly-history" },
   { type: 34, name: "past-event-history" },
+
+  // Additional public search filters broaden coverage beyond the ranked tabs.
+  { type: 4, name: "recent-rated", stateKey: "filter:recent-rated", star: 1 },
+  { type: 4, name: "recent-unrated", stateKey: "filter:recent-unrated", noStar: 1 },
+  { type: 4, name: "recent-demons", stateKey: "filter:recent-demons", diff: "-2" },
+  { type: 4, name: "recent-auto", stateKey: "filter:recent-auto", diff: "-3" },
+  { type: 4, name: "recent-easy", stateKey: "filter:recent-easy", diff: "1" },
+  { type: 4, name: "recent-normal", stateKey: "filter:recent-normal", diff: "2" },
+  { type: 4, name: "recent-hard", stateKey: "filter:recent-hard", diff: "3" },
+  { type: 4, name: "recent-harder", stateKey: "filter:recent-harder", diff: "4" },
+  { type: 4, name: "recent-insane", stateKey: "filter:recent-insane", diff: "5" },
+  { type: 4, name: "recent-easy-demons", stateKey: "filter:recent-easy-demons", diff: "-2", demonFilter: "1" },
+  { type: 4, name: "recent-medium-demons", stateKey: "filter:recent-medium-demons", diff: "-2", demonFilter: "2" },
+  { type: 4, name: "recent-hard-demons", stateKey: "filter:recent-hard-demons", diff: "-2", demonFilter: "3" },
+  { type: 4, name: "recent-insane-demons", stateKey: "filter:recent-insane-demons", diff: "-2", demonFilter: "4" },
+  { type: 4, name: "recent-extreme-demons", stateKey: "filter:recent-extreme-demons", diff: "-2", demonFilter: "5" },
+  { type: 4, name: "recent-tiny", stateKey: "filter:recent-tiny", len: "0" },
+  { type: 4, name: "recent-short", stateKey: "filter:recent-short", len: "1" },
+  { type: 4, name: "recent-medium-length", stateKey: "filter:recent-medium-length", len: "2" },
+  { type: 4, name: "recent-long", stateKey: "filter:recent-long", len: "3" },
+  { type: 4, name: "recent-xl", stateKey: "filter:recent-xl", len: "4" },
+  { type: 4, name: "recent-platformer", stateKey: "filter:recent-platformer", len: "5" },
+  { type: 4, name: "recent-two-player", stateKey: "filter:recent-two-player", twoPlayer: 1 },
+  { type: 4, name: "recent-coin-levels", stateKey: "filter:recent-coin-levels", coins: 1 },
+  { type: 4, name: "recent-original-levels", stateKey: "filter:recent-original-levels", original: 1 },
+  { type: 4, name: "recent-epic", stateKey: "filter:recent-epic", epic: 1 },
+  // The documented parameter names are swapped: mythic=1 filters Legendary,
+  // while legendary=1 filters Mythic.
+  { type: 4, name: "recent-legendary", stateKey: "filter:recent-legendary", mythic: 1 },
+  { type: 4, name: "recent-mythic", stateKey: "filter:recent-mythic", legendary: 1 },
+];
+const LIST_DIRECTORY_SORTS = [
+  { type: 4, name: "lists-recent", stateKey: "lists:4" },
+  { type: 1, name: "lists-most-downloaded", stateKey: "lists:1" },
+  { type: 2, name: "lists-most-liked", stateKey: "lists:2" },
+  { type: 3, name: "lists-trending", stateKey: "lists:3" },
+  { type: 11, name: "lists-awarded", stateKey: "lists:11" },
 ];
 const QUEUE_PAGE_SIZE = 50;
 const MAX_RAW_LEVEL_BYTES = 32 * 1024 * 1024;
@@ -59,6 +103,17 @@ function parsePairs(section, separator = ":") {
     index += 1;
   }
   return result;
+}
+
+function catalogueStateKey(sort) {
+  // Preserve v1 numeric cursors for original sorts; filtered type=4 searches
+  // receive independent cursors instead of colliding with the recent feed.
+  return String(sort.stateKey ?? sort.type);
+}
+function parsePageInfo(section) {
+  const values = String(section || "").split(":").map((value) => Number.parseInt(value, 10));
+  if (values.length < 3 || values.some((value) => !Number.isFinite(value) || value < 0)) return null;
+  return { total: values[0], offset: values[1], amount: values[2] };
 }
 
 function parseCatalogueResponse(responseText, httpStatus, sort) {
@@ -121,21 +176,14 @@ function parseCatalogueResponse(responseText, httpStatus, sort) {
       objects: Number(fields[45] ?? 0) || 0,
       catalogSort: sort.type,
       catalogSortName: sort.name,
+      catalogSource: sort.catalogSource || "boomlings-getGJLevels21.php",
       serverFields: fields,
     });
   }
 
-  const pageInfo = (sections[3] || "").split(":").map((value) => Number.parseInt(value, 10));
-  if (pageInfo.length < 3 || pageInfo.some((value) => !Number.isFinite(value) || value < 0)) {
-    return { kind: "invalid", reason: "Catalogue page information was missing or malformed." };
-  }
-  return {
-    kind: "ok",
-    records,
-    total: pageInfo[0],
-    offset: pageInfo[1],
-    amount: pageInfo[2],
-  };
+  const pageInfo = parsePageInfo(sections[3]);
+  if (!pageInfo) return { kind: "invalid", reason: "Catalogue page information was missing or malformed." };
+  return { kind: "ok", records, ...pageInfo };
 }
 
 async function fetchCataloguePage(sort, page) {
@@ -145,12 +193,15 @@ async function fetchCataloguePage(sort, page) {
     binaryVersion: "51",
     gdw: "0",
     type: String(sort.type),
-    diff: "-",
-    len: "-",
+    diff: sort.diff === undefined ? "-" : String(sort.diff),
+    len: sort.len === undefined ? "-" : String(sort.len),
     page: String(page),
     total: "0",
-    str: "",
+    str: String(sort.str ?? ""),
   });
+  for (const key of ["star", "noStar", "featured", "original", "twoPlayer", "coins", "epic", "legendary", "mythic", "demonFilter", "song", "customSong"]) {
+    if (sort[key] !== undefined && sort[key] !== null) body.set(key, String(sort[key]));
+  }
   if (sort.type === 31) body.set("hypeSecret", "1");
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
@@ -182,9 +233,37 @@ async function fetchCataloguePage(sort, page) {
 async function readDiscoveryState() {
   try {
     const state = JSON.parse(await readFile(DISCOVERY_STATE_PATH, "utf8"));
-    if (state?.version === 1 && state.sorts && typeof state.sorts === "object") return state;
+    if (state?.version === 2 && state.sorts && typeof state.sorts === "object") return {
+      ...state,
+      mapPacks: state.mapPacks || { nextPage: 0 },
+      gauntlets: state.gauntlets || {},
+      listDirectories: state.listDirectories || {},
+      listPages: state.listPages || {},
+      listDirectoryRotation: Number(state.listDirectoryRotation || 0),
+    };
+    if (state?.version === 1 && state.sorts && typeof state.sorts === "object") {
+      return {
+        version: 2,
+        lastRunAt: state.lastRunAt || null,
+        sorts: state.sorts,
+        mapPacks: { nextPage: 0 },
+        gauntlets: {},
+        listDirectories: {},
+        listPages: {},
+        listDirectoryRotation: 0,
+      };
+    }
   } catch {}
-  return { version: 1, lastRunAt: null, sorts: {} };
+  return {
+    version: 2,
+    lastRunAt: null,
+    sorts: {},
+    mapPacks: { nextPage: 0 },
+    gauntlets: {},
+    listDirectories: {},
+    listPages: {},
+    listDirectoryRotation: 0,
+  };
 }
 
 async function writeDiscoveryState(state) {
@@ -213,79 +292,523 @@ async function sendDiscoveredRecords(token, records) {
   });
 }
 
+async function postBoomlings(endpoint, body, label) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "User-Agent": "", "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+        redirect: "follow",
+        signal: AbortSignal.timeout(30_000),
+      });
+      const responseText = await response.text();
+      if ((response.status === 408 || response.status === 425 || response.status >= 500) && attempt < 2) {
+        const backoff = 5_000 * (attempt + 1);
+        console.warn(label + " temporary HTTP " + response.status + "; retrying in " + backoff + " ms.");
+        await new Promise((resolve) => setTimeout(resolve, backoff));
+        continue;
+      }
+      if (response.status === 403 && /error code:\s*1005|error\s*1005/i.test(responseText)) {
+        return { kind: "blocked", reason: label + " Cloudflare ASN error 1005" };
+      }
+      if (response.status === 403) return { kind: "blocked", reason: label + " HTTP 403" };
+      if (response.status === 429 || /error code:\s*1015|error\s*1015/i.test(responseText)) {
+        return { kind: "rate-limited", reason: label + " rate limit response" };
+      }
+      if (response.status < 200 || response.status >= 300) {
+        return { kind: "http-error", reason: label + " HTTP " + response.status };
+      }
+      if (!responseText.trim() || responseText.trim() === "-1") return { kind: "empty", text: responseText };
+      return { kind: "ok", text: responseText };
+    } catch (error) {
+      if (attempt === 2) return { kind: "http-error", reason: label + " network error: " + String(error).slice(0, 180) };
+      const backoff = 5_000 * (attempt + 1);
+      console.warn(label + " network error; retrying in " + backoff + " ms: " + String(error).slice(0, 180));
+      await new Promise((resolve) => setTimeout(resolve, backoff));
+    }
+  }
+  return { kind: "http-error", reason: label + " request failed after retries" };
+}
+
+function parseCatalogueResponseStatus(responseText, httpStatus, label) {
+  const text = String(responseText ?? "");
+  if (httpStatus === 403 && /error code:\s*1005|error\s*1005/i.test(text)) return { kind: "blocked", reason: label + " Cloudflare ASN error 1005" };
+  if (httpStatus === 403) return { kind: "blocked", reason: label + " HTTP 403" };
+  if (httpStatus === 429 || /error code:\s*1015|error\s*1015/i.test(text)) return { kind: "rate-limited", reason: label + " rate limit response" };
+  if (httpStatus < 200 || httpStatus >= 300) return { kind: "http-error", reason: label + " HTTP " + httpStatus };
+  if (!text.trim() || text.trim() === "-1") return { kind: "empty" };
+  return null;
+}
+
+function parseListDirectoryResponse(responseText, httpStatus, sort) {
+  const status = parseCatalogueResponseStatus(responseText, httpStatus, "List directory");
+  if (status) return status;
+  const sections = String(responseText).split("#");
+  if (sections.length < 4) return { kind: "invalid", reason: "List directory response did not contain all expected sections." };
+  const creators = new Map();
+  for (const item of (sections[1] || "").split("|")) {
+    if (!item) continue;
+    const fields = item.split(":");
+    if (/^\d+$/.test(fields[0] || "") && fields[1]) creators.set(String(fields[0]), fields[1]);
+  }
+  const lists = [];
+  for (const item of (sections[0] || "").split("|")) {
+    if (!item) continue;
+    const fields = parsePairs(item);
+    const id = String(fields[1] || "");
+    if (!/^\d{1,12}$/.test(id)) continue;
+    let description = "";
+    try {
+      description = fields[3] ? Buffer.from(String(fields[3]), "base64url").toString("utf8").slice(0, 1000) : "";
+    } catch {}
+    const creatorId = String(fields[49] || "");
+    lists.push({
+      id,
+      name: String(fields[2] || "").slice(0, 200),
+      description,
+      creatorId,
+      creator: String(fields[50] || creators.get(creatorId) || "").slice(0, 100),
+      downloads: Number(fields[10] || 0) || 0,
+      likes: Number(fields[14] || 0) || 0,
+      levelIds: String(fields[51] || "").split(",").filter((value) => /^\d{1,12}$/.test(value)),
+      sourceType: sort.type,
+      sourceName: sort.name,
+    });
+  }
+  const pageInfo = parsePageInfo(sections[2]);
+  if (!pageInfo) return { kind: "invalid", reason: "List directory page information was missing or malformed." };
+  return { kind: "ok", lists, ...pageInfo };
+}
+
+function parseMapPackResponse(responseText, httpStatus) {
+  const status = parseCatalogueResponseStatus(responseText, httpStatus, "Map pack catalogue");
+  if (status) return status;
+  const sections = String(responseText).split("#");
+  if (sections.length < 3) return { kind: "invalid", reason: "Map pack response did not contain all expected sections." };
+  const packs = [];
+  for (const item of (sections[0] || "").split("|")) {
+    if (!item) continue;
+    const fields = parsePairs(item);
+    const id = String(fields[1] || "");
+    if (!/^\d{1,12}$/.test(id)) continue;
+    packs.push({
+      id,
+      name: String(fields[2] || "").slice(0, 200),
+      levelIds: String(fields[3] || "").split(",").filter((value) => /^\d{1,12}$/.test(value)),
+    });
+  }
+  const pageInfo = parsePageInfo(sections[1]);
+  if (!pageInfo) return { kind: "invalid", reason: "Map pack page information was missing or malformed." };
+  return { kind: "ok", packs, ...pageInfo };
+}
+
+function parseGauntletsResponse(responseText, httpStatus) {
+  const status = parseCatalogueResponseStatus(responseText, httpStatus, "Gauntlet catalogue");
+  if (status) return status;
+  const sections = String(responseText).split("#");
+  if (sections.length < 2) return { kind: "invalid", reason: "Gauntlet response did not contain its catalogue and hash." };
+  const gauntlets = [];
+  for (const item of (sections[0] || "").split("|")) {
+    if (!item) continue;
+    const fields = parsePairs(item);
+    const id = String(fields[1] || "");
+    if (!/^\d{1,12}$/.test(id)) continue;
+    gauntlets.push({
+      id,
+      levelIds: String(fields[3] || "").split(",").filter((value) => /^\d{1,12}$/.test(value)),
+    });
+  }
+  return { kind: "ok", gauntlets };
+}
+
+function commonBoomlingsBody(extra = {}) {
+  return new URLSearchParams({
+    secret: COMMON_SECRET,
+    gameVersion: "22",
+    binaryVersion: "51",
+    ...extra,
+  });
+}
+async function requestListDirectory(sort, page) {
+  const body = commonBoomlingsBody({ type: String(sort.type), page: String(page), str: "", diff: "-" });
+  const result = await postBoomlings(LISTS_URL, body, sort.name);
+  return result.kind === "ok" ? parseListDirectoryResponse(result.text, 200, sort) : result;
+}
+async function requestMapPacks(page) {
+  const body = commonBoomlingsBody({ page: String(page) });
+  const result = await postBoomlings(MAP_PACKS_URL, body, "Map pack catalogue");
+  return result.kind === "ok" ? parseMapPackResponse(result.text, 200) : result;
+}
+async function requestGauntlets() {
+  const body = commonBoomlingsBody({ special: "1", vkey: "51" });
+  const result = await postBoomlings(GAUNTLETS_URL, body, "Gauntlet catalogue");
+  return result.kind === "ok" ? parseGauntletsResponse(result.text, 200) : result;
+}
+async function requestContentStatus() {
+  const body = commonBoomlingsBody({ special: "1" });
+  const result = await postBoomlings(CONTENT_STATUS_URL, body, "Current content status");
+  if (result.kind !== "ok") return result;
+  const values = String(result.text).trim().split(",").map((value) => Number(value));
+  if (values.length < 5 || values.some((value) => !Number.isSafeInteger(value) || value < 0)) {
+    return { kind: "invalid", reason: "Current content status was malformed." };
+  }
+  return {
+    kind: "ok",
+    dailyNumber: values[0],
+    weeklyNumber: values[1],
+    eventNumber: values[2],
+    gauntletVersion: values[3],
+    latestGauntlet: values[4],
+  };
+}
+
+function decorateCollectionRecords(records, collection) {
+  return records.map((record) => ({
+    ...record,
+    catalogSource: "boomlings-getGJLevels21.php",
+    catalogCollectionType: collection.type,
+    catalogCollectionId: String(collection.id || ""),
+    catalogCollectionName: String(collection.name || "").slice(0, 180),
+  }));
+}
+function addDiscoverySaveCounts(counters, response) {
+  counters.inserted += Number(response.saved || 0);
+  counters.duplicates += Number(response.duplicates || 0);
+  counters.deferred += Number(response.deferred || 0);
+}
+
+async function fetchCollectionLevelIds(token, ids, collection, counters) {
+  const uniqueIds = [...new Set((ids || []).map(String).filter((id) => /^\d{1,12}$/.test(id)))];
+  for (let offset = 0; offset < uniqueIds.length; offset += 10) {
+    const batch = uniqueIds.slice(offset, offset + 10);
+    const result = await fetchCataloguePage({
+      type: 10,
+      name: collection.sortName || collection.type + "-level-ids",
+      stateKey: "collection:" + collection.type,
+      str: batch.join(","),
+      catalogSource: "boomlings-getGJLevels21.php:type=10",
+    }, 0);
+    counters.pageRequests += 1;
+    if (["blocked", "rate-limited", "http-error", "invalid"].includes(result.kind)) {
+      return { ok: false, disabled: true, reason: result.reason };
+    }
+    if (result.records?.length) {
+      const decorated = decorateCollectionRecords(result.records, collection);
+      counters.discovered += decorated.length;
+      const saved = await sendDiscoveredRecords(token, decorated);
+      addDiscoverySaveCounts(counters, saved);
+      if (Number(saved.deferred || 0) > 0) return { ok: false, capacityDeferred: true };
+    }
+    await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+  }
+  return { ok: true };
+}
+
+function updateDirectoryCursor(state, sort, result, page) {
+  const pages = result.amount > 0 ? Math.ceil(result.total / result.amount) : 0;
+  let nextPage = page + 1;
+  if (pages <= 1) nextPage = 0;
+  else if (nextPage >= pages) nextPage = 1;
+  state.listDirectories[String(sort.type)] = {
+    nextPage,
+    total: result.total,
+    lastPageAt: new Date().toISOString(),
+  };
+}
+
+async function scanListDirectories(token, state, counters) {
+  // The Lists button is refreshed each cycle; its saved page cursor continues
+  // deeper into the directory. Another category is rotated each cycle.
+  const mainSort = { type: 6, name: "lists-button" };
+  const mainProgress = state.listDirectories["6"] || { nextPage: 1 };
+  const pages = [{ sort: mainSort, page: 0, head: true }];
+  if (Number(mainProgress.nextPage || 0) > 0) pages.push({ sort: mainSort, page: mainProgress.nextPage, head: false });
+
+  const rotation = Number(state.listDirectoryRotation || 0) % LIST_DIRECTORY_SORTS.length;
+  const secondary = LIST_DIRECTORY_SORTS[rotation];
+  const secondaryProgress = state.listDirectories[String(secondary.type)] || { nextPage: 0 };
+  pages.push({ sort: secondary, page: Number(secondaryProgress.nextPage || 0), head: false });
+  state.listDirectoryRotation = (rotation + 1) % LIST_DIRECTORY_SORTS.length;
+
+  for (const work of pages) {
+    const result = await requestListDirectory(work.sort, work.page);
+    counters.pageRequests += 1;
+    if (["blocked", "rate-limited", "http-error", "invalid"].includes(result.kind)) {
+      return { ok: false, disabled: true, reason: result.reason };
+    }
+    if (result.kind === "ok") {
+      for (const list of result.lists) {
+        const existing = state.listPages[list.id];
+        const staleComplete = existing?.complete &&
+          Date.now() - Date.parse(existing.completedAt || "1970-01-01T00:00:00.000Z") > 30 * 24 * 60 * 60 * 1_000;
+        state.listPages[list.id] = {
+          id: list.id, name: list.name, creator: list.creator, downloads: list.downloads, likes: list.likes,
+          sourceType: list.sourceType, sourceName: list.sourceName,
+          priority: list.sourceType === 6 ? 0 : list.sourceType === 4 ? 1 : list.sourceType === 3 ? 2 : 3,
+          nextPage: staleComplete ? 0 : Number(existing?.nextPage || 0),
+          complete: staleComplete ? false : Boolean(existing?.complete),
+          completedAt: staleComplete ? null : (existing?.completedAt || null),
+          lastProcessedAt: existing?.lastProcessedAt || null,
+        };
+      }
+      if (!work.head || (work.sort.type === 6 && work.page > 0)) updateDirectoryCursor(state, work.sort, result, work.page);
+    } else if (!work.head) {
+      state.listDirectories[String(work.sort.type)] = { nextPage: 0, total: 0, lastPageAt: new Date().toISOString() };
+    }
+    await writeDiscoveryState(state);
+    console.log("LISTS " + work.sort.name + " page " + work.page + ": " + (result.lists?.length || 0) + " lists.");
+    await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+  }
+  return { ok: true };
+}
+
+async function processListPages(token, state, counters) {
+  const pending = Object.values(state.listPages || {})
+    .filter((item) => item && !item.complete && /^\d{1,12}$/.test(String(item.id)))
+    .sort((a, b) => Number(a.priority || 0) - Number(b.priority || 0) ||
+      String(a.lastProcessedAt || "").localeCompare(String(b.lastProcessedAt || "")) ||
+      String(a.id).localeCompare(String(b.id)))
+    .slice(0, MAX_LIST_PAGES_PER_CYCLE);
+  for (const list of pending) {
+    const page = Number.isSafeInteger(list.nextPage) ? list.nextPage : 0;
+    const result = await fetchCataloguePage({
+      type: 25,
+      name: "level-list-" + list.id,
+      stateKey: "list-content:" + list.id,
+      str: String(list.id),
+      catalogSource: "boomlings-getGJLevels21.php:type=25",
+    }, page);
+    counters.pageRequests += 1;
+    if (["blocked", "rate-limited", "http-error", "invalid"].includes(result.kind)) {
+      return { ok: false, disabled: true, reason: result.reason };
+    }
+    if (result.records?.length) {
+      const decorated = decorateCollectionRecords(result.records, {
+        type: "level-list", id: list.id, name: list.name || ("List " + list.id),
+      });
+      counters.discovered += decorated.length;
+      const saved = await sendDiscoveredRecords(token, decorated);
+      addDiscoverySaveCounts(counters, saved);
+      if (Number(saved.deferred || 0) > 0) {
+        list.lastProcessedAt = new Date().toISOString();
+        await writeDiscoveryState(state);
+        return { ok: false, capacityDeferred: true };
+      }
+    }
+    const totalPages = result.kind === "ok" && result.amount > 0 ? Math.ceil(result.total / result.amount) : 0;
+    const hasNext = result.kind === "ok" && totalPages > page + 1;
+    list.nextPage = hasNext ? page + 1 : 0;
+    list.complete = !hasNext;
+    list.completedAt = list.complete ? new Date().toISOString() : null;
+    list.lastProcessedAt = new Date().toISOString();
+    await writeDiscoveryState(state);
+    console.log("LEVEL LIST " + list.id + " " + (list.name || "") + " page " + page +
+      ": " + (result.records?.length || 0) + " levels.");
+    await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+  }
+
+  const keys = Object.keys(state.listPages || {});
+  if (keys.length > 10_000) {
+    const removable = keys.map((id) => state.listPages[id])
+      .filter((item) => item?.complete)
+      .sort((a, b) => String(a.completedAt || "").localeCompare(String(b.completedAt || "")));
+    for (const item of removable.slice(0, Math.max(0, keys.length - 8_000))) delete state.listPages[item.id];
+  }
+  return { ok: true };
+}
+
+async function scanMapPacks(token, state, counters) {
+  const progress = state.mapPacks || { nextPage: 0 };
+  const pages = [0];
+  const cursorPage = Number.isSafeInteger(progress.nextPage) ? progress.nextPage : 0;
+  if (cursorPage > 0 && !pages.includes(cursorPage)) pages.push(cursorPage);
+
+  for (const page of pages) {
+    const result = await requestMapPacks(page);
+    counters.pageRequests += 1;
+    if (["blocked", "rate-limited", "http-error", "invalid"].includes(result.kind)) {
+      return { ok: false, disabled: true, reason: result.reason };
+    }
+    if (result.kind === "ok") {
+      const associations = new Map();
+      for (const pack of result.packs) {
+        for (const id of pack.levelIds) {
+          const values = associations.get(id) || [];
+          values.push({ id: pack.id, name: pack.name });
+          associations.set(id, values);
+        }
+      }
+      const ids = [...associations.keys()];
+      for (let offset = 0; offset < ids.length; offset += 10) {
+        const batch = ids.slice(offset, offset + 10);
+        const levels = await fetchCataloguePage({
+          type: 10, name: "map-pack-levels", stateKey: "map-pack-levels",
+          str: batch.join(","), catalogSource: "boomlings-getGJMapPacks21.php",
+        }, 0);
+        counters.pageRequests += 1;
+        if (["blocked", "rate-limited", "http-error", "invalid"].includes(levels.kind)) {
+          return { ok: false, disabled: true, reason: levels.reason };
+        }
+        if (levels.records?.length) {
+          const decorated = levels.records.map((record) => {
+            const memberships = associations.get(record.id) || [];
+            return {
+              ...record,
+              catalogCollectionType: "map-pack",
+              catalogCollectionId: memberships.map((item) => item.id).join(","),
+              catalogCollectionName: memberships.map((item) => item.name).filter(Boolean).join("; ").slice(0, 180),
+              catalogSource: "boomlings-getGJMapPacks21.php",
+            };
+          });
+          counters.discovered += decorated.length;
+          const saved = await sendDiscoveredRecords(token, decorated);
+          addDiscoverySaveCounts(counters, saved);
+          if (Number(saved.deferred || 0) > 0) return { ok: false, capacityDeferred: true };
+        }
+        await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+      }
+
+      const totalPages = result.amount > 0 ? Math.ceil(result.total / result.amount) : 0;
+      state.mapPacks = {
+        nextPage: totalPages > 1 ? (page + 1 < totalPages ? page + 1 : 1) : 0,
+        total: result.total,
+        lastPageAt: new Date().toISOString(),
+      };
+    } else if (page > 0) {
+      state.mapPacks = { ...progress, nextPage: 0, lastPageAt: new Date().toISOString() };
+    }
+    await writeDiscoveryState(state);
+    console.log("MAP PACKS page " + page + ": " + (result.packs?.length || 0) + " packs.");
+    await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+  }
+  return { ok: true };
+}
+
+async function scanGauntlets(token, state, contentStatus, counters) {
+  const progress = state.gauntlets || {};
+  const changed = contentStatus && (
+    Number(progress.gauntletVersion) !== contentStatus.gauntletVersion ||
+    Number(progress.latestGauntlet) !== contentStatus.latestGauntlet
+  );
+  const stale = !progress.lastScanAt ||
+    Date.now() - Date.parse(progress.lastScanAt) >= GAUNTLET_REFRESH_MS;
+  if (!changed && !stale) return { ok: true, skipped: true };
+
+  const result = await requestGauntlets();
+  counters.pageRequests += 1;
+  if (["blocked", "rate-limited", "http-error", "invalid"].includes(result.kind)) {
+    return { ok: false, disabled: true, reason: result.reason };
+  }
+  if (result.kind !== "ok") return { ok: true, skipped: true, reason: "No gauntlet catalogue returned." };
+
+  const associations = new Map();
+  for (const gauntlet of result.gauntlets) {
+    for (const id of gauntlet.levelIds) {
+      const values = associations.get(id) || [];
+      values.push(gauntlet.id);
+      associations.set(id, values);
+    }
+  }
+  const ids = [...associations.keys()];
+  for (let offset = 0; offset < ids.length; offset += 10) {
+    const batch = ids.slice(offset, offset + 10);
+    const levels = await fetchCataloguePage({
+      type: 10, name: "gauntlet-levels", stateKey: "gauntlet-levels",
+      str: batch.join(","), catalogSource: "boomlings-getGJGauntlets21.php",
+    }, 0);
+    counters.pageRequests += 1;
+    if (["blocked", "rate-limited", "http-error", "invalid"].includes(levels.kind)) {
+      return { ok: false, disabled: true, reason: levels.reason };
+    }
+    if (levels.records?.length) {
+      const decorated = levels.records.map((record) => ({
+        ...record,
+        catalogCollectionType: "gauntlet",
+        catalogCollectionId: (associations.get(record.id) || []).join(","),
+        catalogCollectionName: "Gauntlet collection",
+        catalogSource: "boomlings-getGJGauntlets21.php",
+      }));
+      counters.discovered += decorated.length;
+      const saved = await sendDiscoveredRecords(token, decorated);
+      addDiscoverySaveCounts(counters, saved);
+      if (Number(saved.deferred || 0) > 0) return { ok: false, capacityDeferred: true };
+    }
+    await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+  }
+
+  state.gauntlets = {
+    lastScanAt: new Date().toISOString(),
+    gauntletVersion: contentStatus?.gauntletVersion ?? progress.gauntletVersion ?? null,
+    latestGauntlet: contentStatus?.latestGauntlet ?? progress.latestGauntlet ?? null,
+    gauntletCount: result.gauntlets.length,
+    levelIdCount: ids.length,
+  };
+  await writeDiscoveryState(state);
+  console.log("GAUNTLETS scanned " + result.gauntlets.length + " groups and " + ids.length + " unique level IDs.");
+  return { ok: true };
+}
+
 async function runCatalogueDiscovery(token, pagesPerSort) {
   const state = await readDiscoveryState();
-  let pageRequests = 0;
-  let discovered = 0;
-  let inserted = 0;
-  let duplicates = 0;
-  let deferred = 0;
-
-  console.log("Starting public catalogue discovery across " + CATALOGUE_SORTS.length + " catalogue categories.");
-  console.log("Catalogue requests are spaced at least " + CATALOGUE_DELAY_MS + " ms apart.");
+  const counters = { pageRequests: 0, discovered: 0, inserted: 0, duplicates: 0, deferred: 0 };
   const work = [];
+  let capacityDeferred = false;
 
-  // Always re-check the newest recent page so newly published levels enter the queue.
-  const recent = CATALOGUE_SORTS.find((item) => item.type === 4);
-  work.push({ sort: recent, page: 0, head: true });
+  console.log("Starting broad public Geometry Dash discovery across " + CATALOGUE_SORTS.length +
+    " ranked/filter searches, Daily/Weekly/Event history, Featured, Lists, Gauntlets and Map Packs.");
+  console.log("All official Boomlings requests are sequential and spaced at least " + CATALOGUE_DELAY_MS + " ms apart.");
 
   for (const sort of CATALOGUE_SORTS) {
-    const progress = state.sorts[String(sort.type)] || {};
+    const key = catalogueStateKey(sort);
+    const progress = state.sorts[key] || {};
+    if (sort.keepScanning) work.push({ sort, page: 0, head: true });
     if (progress.complete && !sort.keepScanning) continue;
     let page = Number.isSafeInteger(progress.nextPage) ? progress.nextPage : (sort.keepScanning ? 1 : 0);
     if (sort.keepScanning && page === 0) page = 1;
-    for (let i = 0; i < pagesPerSort; i++) {
-      work.push({ sort, page: page + i, head: false });
-    }
+    for (let index = 0; index < pagesPerSort; index += 1) work.push({ sort, page: page + index, head: false });
   }
 
   const seenPage = new Set();
-  let capacityDeferred = false;
   for (const item of work) {
     if (capacityDeferred) break;
-    const key = item.sort.type + ":" + item.page;
+    const key = catalogueStateKey(item.sort) + ":" + item.page;
     if (seenPage.has(key)) continue;
     seenPage.add(key);
     const result = await fetchCataloguePage(item.sort, item.page);
-    pageRequests++;
-    if (result.kind === "blocked" || result.kind === "rate-limited" || result.kind === "http-error" || result.kind === "invalid") {
-      console.error("Catalogue discovery stopped: " + result.reason + ". No network retry or route change was attempted.");
+    counters.pageRequests += 1;
+    if (["blocked", "rate-limited", "http-error", "invalid"].includes(result.kind)) {
+      console.error("Catalogue discovery stopped: " + result.reason + ". No alternate route or network was attempted.");
       state.lastRunAt = new Date().toISOString();
       await writeDiscoveryState(state);
-      return { ok: false, disabled: true, reason: result.reason, pageRequests, discovered, inserted };
+      return { ok: false, disabled: true, reason: result.reason, ...counters };
     }
-
+    const stateKey = catalogueStateKey(item.sort);
+    const progress = state.sorts[stateKey] || {};
     if (result.kind === "empty") {
       if (!item.head) {
-        const progress = state.sorts[String(item.sort.type)] || {};
-        state.sorts[String(item.sort.type)] = {
+        state.sorts[stateKey] = {
           nextPage: nextCataloguePage(item.sort, progress, result, item.page),
           complete: !item.sort.keepScanning,
           lastPageAt: new Date().toISOString(),
         };
       }
     } else if (result.records.length) {
-      const response = await sendDiscoveredRecords(token, result.records);
-      discovered += result.records.length;
-      inserted += Number(response.saved || 0);
-      duplicates += Number(response.duplicates || 0);
-      deferred += Number(response.deferred || 0);
+      counters.discovered += result.records.length;
+      const saved = await sendDiscoveredRecords(token, result.records);
+      addDiscoverySaveCounts(counters, saved);
       if (!item.head) {
-        const progress = state.sorts[String(item.sort.type)] || {};
-        const hasDeferred = Number(response.deferred || 0) > 0;
-        state.sorts[String(item.sort.type)] = {
+        const hasDeferred = Number(saved.deferred || 0) > 0;
+        state.sorts[stateKey] = {
           nextPage: hasDeferred ? item.page : nextCataloguePage(item.sort, progress, result, item.page),
           total: result.total,
-          complete: !hasDeferred && !item.sort.keepScanning && item.page + 1 >= Math.ceil(result.total / Math.max(1, result.amount)),
+          complete: !hasDeferred && !item.sort.keepScanning &&
+            item.page + 1 >= Math.ceil(result.total / Math.max(1, result.amount)),
           lastPageAt: new Date().toISOString(),
         };
-        if (hasDeferred) {
-          capacityDeferred = true;
-          console.log("Queue capacity reached; this catalogue page cursor was retained for the next session.");
-        }
+        if (hasDeferred) capacityDeferred = true;
       } else {
-        const progress = state.sorts[String(item.sort.type)] || {};
-        state.sorts[String(item.sort.type)] = {
+        state.sorts[stateKey] = {
           ...progress,
           nextPage: Math.max(1, Number(progress.nextPage) || 1),
           total: result.total,
@@ -293,29 +816,83 @@ async function runCatalogueDiscovery(token, pagesPerSort) {
         };
       }
     } else if (!item.head) {
-      const progress = state.sorts[String(item.sort.type)] || {};
-      state.sorts[String(item.sort.type)] = {
+      state.sorts[stateKey] = {
         nextPage: nextCataloguePage(item.sort, progress, result, item.page),
         total: result.total,
-        complete: !item.sort.keepScanning && item.page + 1 >= Math.ceil(result.total / Math.max(1, result.amount)),
+        complete: !item.sort.keepScanning &&
+          item.page + 1 >= Math.ceil(result.total / Math.max(1, result.amount)),
         lastPageAt: new Date().toISOString(),
       };
     }
-
     state.lastRunAt = new Date().toISOString();
     await writeDiscoveryState(state);
-    console.log("CATALOGUE " + item.sort.name + " page " + item.page +
-      ": " + result.records.length + " records; queue added " + (item.head ? "via recent-head scan" : "via paginated scan") + ".");
+    console.log("CATALOGUE " + item.sort.name + " page " + item.page + ": " + result.records.length + " levels.");
     await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+  }
+
+  if (!capacityDeferred) {
+    const contentStatus = await requestContentStatus();
+    counters.pageRequests += 1;
+    if (["blocked", "rate-limited", "http-error", "invalid"].includes(contentStatus.kind)) {
+      state.lastRunAt = new Date().toISOString();
+      await writeDiscoveryState(state);
+      return { ok: false, disabled: true, reason: contentStatus.reason, ...counters };
+    }
+    if (contentStatus.kind === "ok") {
+      console.log("CURRENT CONTENT daily=" + contentStatus.dailyNumber +
+        " weekly=" + contentStatus.weeklyNumber + " event=" + contentStatus.eventNumber +
+        " latestGauntlet=" + contentStatus.latestGauntlet);
+    } else {
+      console.warn("Current daily/weekly/event status unavailable; challenge history feeds remain enabled.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, CATALOGUE_DELAY_MS));
+
+    const gauntlets = await scanGauntlets(token, state, contentStatus.kind === "ok" ? contentStatus : null, counters);
+    if (gauntlets.disabled) {
+      state.lastRunAt = new Date().toISOString();
+      await writeDiscoveryState(state);
+      return { ok: false, disabled: true, reason: gauntlets.reason, ...counters };
+    }
+    capacityDeferred = Boolean(gauntlets.capacityDeferred);
+
+    if (!capacityDeferred) {
+      const mapPacks = await scanMapPacks(token, state, counters);
+      if (mapPacks.disabled) {
+        state.lastRunAt = new Date().toISOString();
+        await writeDiscoveryState(state);
+        return { ok: false, disabled: true, reason: mapPacks.reason, ...counters };
+      }
+      capacityDeferred = Boolean(mapPacks.capacityDeferred);
+    }
+
+    if (!capacityDeferred) {
+      const lists = await scanListDirectories(token, state, counters);
+      if (lists.disabled) {
+        state.lastRunAt = new Date().toISOString();
+        await writeDiscoveryState(state);
+        return { ok: false, disabled: true, reason: lists.reason, ...counters };
+      }
+      const listPages = await processListPages(token, state, counters);
+      if (listPages.disabled) {
+        state.lastRunAt = new Date().toISOString();
+        await writeDiscoveryState(state);
+        return { ok: false, disabled: true, reason: listPages.reason, ...counters };
+      }
+      capacityDeferred = Boolean(listPages.capacityDeferred);
+    }
   }
 
   state.lastRunAt = new Date().toISOString();
   await writeDiscoveryState(state);
-  const summary = { pageRequests, discovered, inserted, duplicates, deferred };
+  const summary = {
+    ...counters,
+    capacityDeferred,
+    listPagesTracked: Object.keys(state.listPages || {}).length,
+    mapPackNextPage: state.mapPacks?.nextPage ?? 0,
+  };
   console.log("CATALOGUE DISCOVERY SUMMARY " + JSON.stringify(summary));
   return { ok: true, disabled: false, ...summary };
 }
-
 function parseCatalogPages(argv) {
   const index = argv.indexOf("--catalog-pages");
   if (index === -1) return 3;
@@ -525,7 +1102,43 @@ function selfTest() {
       catalogue.records[0].difficulty !== "Hard" || catalogue.total !== 1) {
     throw new Error("Self-test failed: catalogue parsing: " + JSON.stringify(catalogue));
   }
-  console.log("SELF-TEST PASSED: response parsing, gzip decode, ID matching, hash1 validation and stop conditions.");
+  const listFixture = [
+    "1:123:2:Featured List:3:VGVzdCBsaXN0:10:500:14:25:49:456:50:CreatorName:51:128,129",
+    "456:CreatorName:789",
+    "10:0:10",
+    "hash"
+  ].join("#");
+  const parsedLists = parseListDirectoryResponse(listFixture, 200, { type: 6, name: "lists-button" });
+  if (parsedLists.kind !== "ok" || parsedLists.lists.length !== 1 ||
+      parsedLists.lists[0].id !== "123" || parsedLists.lists[0].creator !== "CreatorName" ||
+      parsedLists.lists[0].levelIds.join(",") !== "128,129") {
+    throw new Error("Self-test failed: list-directory parsing: " + JSON.stringify(parsedLists));
+  }
+  const mapPackFixture = "1:60:2:Example Pack:3:128,129,130:4:8:5:1#65:0:10#hash";
+  const parsedPacks = parseMapPackResponse(mapPackFixture, 200);
+  if (parsedPacks.kind !== "ok" || parsedPacks.packs.length !== 1 ||
+      parsedPacks.packs[0].id !== "60" || parsedPacks.packs[0].levelIds.length !== 3) {
+    throw new Error("Self-test failed: map-pack parsing: " + JSON.stringify(parsedPacks));
+  }
+  const gauntletFixture = "1:50:3:128,129,130|1:51:3:131,132#hash";
+  const parsedGauntlets = parseGauntletsResponse(gauntletFixture, 200);
+  if (parsedGauntlets.kind !== "ok" || parsedGauntlets.gauntlets.length !== 2 ||
+      parsedGauntlets.gauntlets[0].id !== "50" || parsedGauntlets.gauntlets[1].levelIds[1] !== "132") {
+    throw new Error("Self-test failed: gauntlet parsing: " + JSON.stringify(parsedGauntlets));
+  }
+  const filtered = parseCatalogueResponse(searchFixture, 200, {
+    type: 4, name: "recent-platformer", stateKey: "filter:recent-platformer", len: "5"
+  });
+  if (filtered.kind !== "ok" || filtered.records[0].catalogSortName !== "recent-platformer") {
+    throw new Error("Self-test failed: filtered catalogue parsing.");
+  }
+  if (!CATALOGUE_SORTS.some((sort) => sort.name === "featured") ||
+      !CATALOGUE_SORTS.some((sort) => sort.name === "daily-current-and-history") ||
+      !CATALOGUE_SORTS.some((sort) => sort.name === "most-downloaded") ||
+      !CATALOGUE_SORTS.some((sort) => sort.name === "recent-platformer")) {
+    throw new Error("Self-test failed: expanded catalogue sort inventory.");
+  }
+  console.log("SELF-TEST PASSED: ranked and filtered catalogues, Lists, Map Packs, Gauntlets, gzip, ID matching and hash1 validation.");
 }
 
 async function processBatch(token, maxLevels, initialQueue, excludedIds) {
@@ -614,6 +1227,8 @@ export async function runAcquisitionBatch(options = {}) {
     throw new Error("maxLevels must be an integer from 1 to 10.");
   }
   const discover = options.discover !== false;
+  const discoveryOnly = options.discoveryOnly === true;
+  if (discoveryOnly && !discover) throw new Error("discoveryOnly requires discover=true.");
   const pagesPerSort = Number(process.env.CATALOG_PAGES_PER_SORT || 1);
   if (!Number.isSafeInteger(pagesPerSort) || pagesPerSort < 1 || pagesPerSort > 2) {
     throw new Error("CATALOG_PAGES_PER_SORT must be 1 or 2.");
@@ -636,6 +1251,19 @@ export async function runAcquisitionBatch(options = {}) {
         nextEligibleAt: new Date(lastRun + DISCOVERY_INTERVAL_MS).toISOString()
       };
     }
+  }
+
+  if (discoveryOnly) {
+    const summary = {
+      startedAt,
+      completedAt: new Date().toISOString(),
+      queueEmpty: null,
+      discoveryOnly: true,
+      discovery,
+      acquisition: { skipped: true, reason: "catalogue discovery-only run" },
+    };
+    console.log("GDLA_ACQUISITION_RESULT " + JSON.stringify(summary));
+    return summary;
   }
 
   const excludedUnavailableIds = new Set();
