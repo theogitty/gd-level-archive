@@ -12,7 +12,9 @@ This isolated, bounded Railway service reuses GDLA's official Boomlings catalogu
 - Temporary Supabase/network errors receive bounded retries with backoff.
 - Playable data is imported to the existing Supabase acquisition API. The existing hourly Internet Archive uploader remains responsible for IA uploads.
 - No Geometry Dash player login credentials are used and the worker does not request inc=1.
-- Catalogue pagination state is written to ./data/gdla-discovery-state.json. Attach a Railway Volume at /app/data to preserve it across restarts/redeploys.
+- Catalogue pagination and collection cursors are written to ./data/gdla-discovery-state.json. The Railway Volume at /app/data preserves progress across restarts/redeploys.
+- Scheduled catalogue discovery is metadata-only and never downloads playable level data. The separate playable-acquisition retry schedule focuses on pending rows that already have metadata.
+- Public requests are sequential: catalogue/list/pack requests are spaced at least three seconds apart; playable downloads are spaced at least five seconds apart.
 - No Supabase migration or database schema change is required.
 
 ## Local checks
@@ -27,9 +29,12 @@ HTTP endpoints:
 - GET /status: latest job state; requires x-gdla-trigger-token.
 - POST /run: starts one bounded batch; requires x-gdla-trigger-token.
 
-Example POST body: { "maxLevels": 1, "discover": false }
+Example POST bodies:
+- Playable acquisition only: { "maxLevels": 5, "discover": false }
+- Combined discovery plus acquisition: { "maxLevels": 5, "discover": true }
+- Discovery only, without playable downloads: { "maxLevels": 1, "discover": true, "discoveryOnly": true }
 
-maxLevels must be between 1 and 10. Normal retry batches use five. The self-stopping retry workflow sets `discover=false` so each cycle focuses on playable-data acquisition; catalogue discovery remains available on manual triggers and is rate-limited to at most once every 30 minutes.
+maxLevels must be between 1 and 10. The self-stopping retry workflow sets `discover=false` so each cycle focuses on already queued records that need playable data. A separate `railway-catalogue-discovery.yml` workflow runs every two hours and invokes discovery-only mode. Manual triggers default to broad discovery.
 
 ## Railway setup
 
@@ -59,8 +64,29 @@ Then add this repository Actions variable:
 
 - RAILWAY_ACQUISITION_ENABLED = true
 
-This master switch enables the manual legacy trigger and the self-stopping retry workflow. The legacy `Trigger Railway GDLA acquisition` workflow is manual-only; unattended retries are handled by the separate workflow below. Set `RAILWAY_ACQUISITION_ENABLED` to false (or remove it) to stop both workflows. A manual test uses `max_levels=1` and `discover=false`.
+This master switch enables the manual legacy trigger and the self-stopping retry workflow. The legacy `Trigger Railway GDLA acquisition` workflow is manual-only. Broad catalogue discovery is handled by its own two-hour schedule; the self-stopping workflow below is reserved for playable-data acquisition. Set `RAILWAY_ACQUISITION_ENABLED` to false (or remove it) to stop both workflows. A manual test uses `max_levels=1` and `discover=false`.
 
+
+## Automatic public catalogue discovery
+
+The independent **GDLA automatic public catalogue discovery** workflow runs every two hours (UTC minute 19). It shares the Railway worker's concurrency lock with the playable acquisition retry and manual trigger, so two requests cannot overlap. It remains enabled even after the self-stopping playable-data retry workflow disables itself following the first successful import.
+
+Each discovery cycle performs metadata-only scans across:
+
+- Featured Tab, recent uploads, most-liked, most-downloaded, trending, Magic, Awarded, Hall of Fame, GD World liked/featured and Hyped.
+- Current and historical Daily, Weekly and Event challenge feeds, plus GD Lite weekly and bonus feeds.
+- Public search filters for rated/unrated, normal difficulty, every demon difficulty, Auto, Tiny through XL, Platformer, two-player, verified coins, original levels, Epic, Legendary and Mythic.
+- The Lists tab and rotating recent, most-downloaded, most-liked, trending and awarded List directories. It then opens each discovered public List and scans its member levels.
+- Gauntlets and their member levels, refreshed when the server's Gauntlet version changes or at least once per day.
+- Map Packs and their member levels, with a saved page cursor so the full pack directory is traversed over successive cycles.
+
+Every source has an independent cursor in the persistent Railway Volume. Recent and current challenge surfaces are refreshed while older pages advance. New IDs are submitted to Supabase as metadata-only pending entries. Existing database IDs are skipped; the normal hourly uploader still needs a verified playable level string before it can create an Internet Archive file.
+
+The official public catalogue exposes a **most-downloaded** ranking, not a separate public views sort. GDLA uses downloads as the available engagement signal, alongside likes, trending, recency/age, featured/challenge status and collection membership; it does not invent a views metric. User-specific lists, followed/friend-only feeds, unlisted/private levels and restricted moderator queues are not crawled because they require account access or are not publicly enumerable.
+
+The discovery job does not fetch playable level data. It cannot mark a level archived or upload a file. The separate self-stopping playable retry continues to run against metadata already in the queue, and the Internet Archive uploader remains a separate step. If Boomlings returns HTTP 403, Cloudflare 1005, a rate limit or an unrecognizable response, discovery stops without proxying, changing networks or attempting a bypass. Its next scheduled cycle can try again after the upstream restriction has cleared.
+
+To run it manually, open **Actions → GDLA automatic public catalogue discovery → Run workflow**. The workflow reuses `RAILWAY_ACQUISITION_ENABLED`, `RAILWAY_WORKER_URL` and `RAILWAY_TRIGGER_SECRET`; it requires no new secret or variable.
 
 ## Retry automatically until the first successful import
 
