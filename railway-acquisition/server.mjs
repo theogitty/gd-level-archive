@@ -66,7 +66,10 @@ const server = createServer(async (request, response) => {
       running,
       adminTokenConfigured: Boolean(process.env.GDLA_ADMIN_TOKEN),
       triggerTokenConfigured: Boolean(TRIGGER_SECRET),
-      persistentVolumeAttached: Boolean(process.env.RAILWAY_VOLUME_MOUNT_PATH)
+      persistentVolumeAttached: Boolean(process.env.RAILWAY_VOLUME_MOUNT_PATH),
+      catalogueDiscoveryVersion: 2,
+      catalogueDiscoverySurfaces: ["ranked-tabs", "search-filters", "daily-weekly-event", "lists", "gauntlets", "map-packs"],
+      discoveryOnlySupported: true
     });
     return;
   }
