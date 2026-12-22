@@ -1,8 +1,6 @@
 name: Trigger Railway GDLA acquisition
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       max_levels:
@@ -15,9 +13,9 @@ on:
           - "5"
           - "10"
       discover:
-        description: "Run public catalogue discovery when its 30-minute interval is due"
+        description: "Run broad public catalogue discovery (Featured, Lists, Gauntlets, Map Packs, challenges and search filters)"
         required: true
-        default: false
+        default: true
         type: boolean
 
 permissions:
