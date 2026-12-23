@@ -1178,9 +1178,15 @@ function selfTest() {
   const lookupFound = parseLevelLookupResponse(searchFixture, 200, "128");
   const lookupMissing = parseLevelLookupResponse(searchFixture, 200, "999");
   const lookupRejected = parseLevelLookupResponse("-1", 200, "128");
+  const lookupBody = commonBoomlingsBody({
+    gdw: "0", type: String(LEVEL_ID_LOOKUP_TYPE), str: "128",
+    diff: "-", len: "-", page: "0", total: "0",
+  });
   if (lookupFound.kind !== "found" || lookupFound.record.id !== "128" ||
-      lookupMissing.kind !== "not-found" || lookupRejected.kind !== "rejected") {
-    throw new Error("Self-test failed: type-19 ID lookup classification.");
+      lookupMissing.kind !== "not-found" || lookupRejected.kind !== "rejected" ||
+      LEVEL_ID_LOOKUP_TYPE !== 19 || lookupBody.get("type") !== "19" ||
+      lookupBody.get("str") !== "128") {
+    throw new Error("Self-test failed: type-19 ID lookup classification or request parameters.");
   }
   if (!CATALOGUE_SORTS.some((sort) => sort.name === "featured") ||
       !CATALOGUE_SORTS.some((sort) => sort.name === "daily-current-and-history") ||
