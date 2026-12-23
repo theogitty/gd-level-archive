@@ -17,7 +17,7 @@ function parsePairs(section, separator = ":") {
   for (const item of section.split(separator)) {
     if (index % 2 === 0) {
       const key = Number.parseInt(item, 10);
-      if (Number.isFinite(key) && /^\\d+$/.test(item)) lastKey = key;
+      if (Number.isFinite(key) && /^\d+$/.test(item)) lastKey = key;
       else {
         index -= 1;
         if (lastKey !== null) result[lastKey] = String(result[lastKey] ?? "") + separator + item;
@@ -81,12 +81,12 @@ function inspect(text, status, requestedId) {
   const hash1 = String(segments[1] ?? "");
   const hash1Present = /^[a-f0-9]{40}$/i.test(hash1);
   const hash1Matches = hash1Present && Boolean(encoded) && makeHash1(encoded) === hash1.toLowerCase();
-  const isMinusOne = /^\\s*-1(?:\\s|$)/.test(text);
-  const isRecord = /^\\s*1:/.test(levelSection);
+  const isMinusOne = /^\s*-1(?:\s|$)/.test(text);
+  const isRecord = /^\s*1:/.test(levelSection);
   let diagnosis = "unexpected-response";
-  if (status === 403 && /error code:\\s*1005|error\\s*1005/i.test(text)) diagnosis = "cloudflare-asn-block-1005";
+  if (status === 403 && /error code:\s*1005|error\s*1005/i.test(text)) diagnosis = "cloudflare-asn-block-1005";
   else if (status === 403) diagnosis = "http-403-not-classified";
-  else if (status === 429 || /error code:\\s*1015|error\\s*1015/i.test(text)) diagnosis = "rate-limited";
+  else if (status === 429 || /error code:\s*1015|error\s*1015/i.test(text)) diagnosis = "rate-limited";
   else if (isMinusOne) diagnosis = "game-server-returned-minus-one";
   else if (status >= 200 && status < 300 && isRecord && reportedId === requestedId && decoded.available && hash1Matches) {
     diagnosis = "playable-level-data-verified";
@@ -122,7 +122,7 @@ function selfTest() {
 function parseIds(argv) {
   if (argv.includes("--self-test")) return [];
   const ids = [...new Set(argv.map((value) => value.trim()))];
-  if (!ids.length || ids.length > 10 || ids.some((id) => !/^\\d{1,12}$/.test(id) || id === "0")) {
+  if (!ids.length || ids.length > 10 || ids.some((id) => !/^\d{1,12}$/.test(id) || id === "0")) {
     throw new Error("Supply 1 to 10 numeric target IDs. Example: node scripts/probe-boomlings-download-client-fields.mjs 154466344");
   }
   return ids;
