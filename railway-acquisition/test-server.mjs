@@ -44,6 +44,9 @@ try {
   assert.equal(health.discoveryOnlySupported, true);
   assert.equal(health.boomlingsMinusOneDiagnosticsVersion, 1);
   assert.equal(health.boomlingsDownloadClientFieldsVersion, 1);
+  assert.equal(health.targetedRetryVersion, 1);
+  assert.equal(health.targetedRetryMaxIds, 50);
+  assert.equal(health.targetedRetryMaxLevels, 50);
   assert.ok(health.catalogueDiscoverySurfaces.includes("lists"));
   assert.ok(health.catalogueDiscoverySurfaces.includes("gauntlets"));
   assert.ok(health.catalogueDiscoverySurfaces.includes("map-packs"));
@@ -74,6 +77,62 @@ try {
   });
   assert.equal(rejectedOversizedRun.status, 400);
 
+  const rejectedRetryIdsNotArray = await fetch(base + "/run", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-gdla-trigger-token": triggerSecret
+    },
+    body: JSON.stringify({ maxLevels: 1, discover: false, retryIds: "153529137" })
+  });
+  assert.equal(rejectedRetryIdsNotArray.status, 400);
+
+  const rejectedInvalidRetryId = await fetch(base + "/run", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-gdla-trigger-token": triggerSecret
+    },
+    body: JSON.stringify({ maxLevels: 1, discover: false, retryIds: ["0"] })
+  });
+  assert.equal(rejectedInvalidRetryId.status, 400);
+
+  const rejectedTooManyRetryIds = await fetch(base + "/run", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-gdla-trigger-token": triggerSecret
+    },
+    body: JSON.stringify({
+      maxLevels: 1, discover: false,
+      retryIds: Array.from({ length: 51 }, (_, index) => String(index + 1))
+    })
+  });
+  assert.equal(rejectedTooManyRetryIds.status, 400);
+
+  const rejectedTargetedBatchTooLarge = await fetch(base + "/run", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-gdla-trigger-token": triggerSecret
+    },
+    body: JSON.stringify({
+      maxLevels: 51, discover: false,
+      retryIds: Array.from({ length: 50 }, (_, index) => String(index + 1))
+    })
+  });
+  assert.equal(rejectedTargetedBatchTooLarge.status, 400);
+
+  const rejectedTargetedDiscoveryOnly = await fetch(base + "/run", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-gdla-trigger-token": triggerSecret
+    },
+    body: JSON.stringify({ maxLevels: 1, discoveryOnly: true, retryIds: ["153529137"] })
+  });
+  assert.equal(rejectedTargetedDiscoveryOnly.status, 400);
+
   const rejectedInvalidDiscoveryOnly = await fetch(base + "/run", {
     method: "POST",
     headers: {
@@ -94,7 +153,7 @@ try {
   });
   assert.equal(rejectedConflictingDiscoveryOnly.status, 400);
 
-  console.log("SERVER SELF-TEST PASSED: health, auth, status, bounded-run and discovery-only validation; no acquisition was started.");
+  console.log("SERVER SELF-TEST PASSED: health, auth, status, bounded-run, targeted retry validation and discovery-only validation; no acquisition was started.");
 } finally {
   child.kill("SIGTERM");
   await Promise.race([
