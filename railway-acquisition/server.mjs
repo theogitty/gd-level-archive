@@ -70,7 +70,8 @@ const server = createServer(async (request, response) => {
       catalogueDiscoveryVersion: 2,
       catalogueDiscoverySurfaces: ["ranked-tabs", "search-filters", "daily-weekly-event", "lists", "gauntlets", "map-packs"],
       discoveryOnlySupported: true,
-      boomlingsMinusOneDiagnosticsVersion: 1
+      boomlingsMinusOneDiagnosticsVersion: 1,
+      boomlingsDownloadClientFieldsVersion: 1
     });
     return;
   }
