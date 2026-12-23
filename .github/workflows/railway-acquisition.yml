@@ -11,7 +11,7 @@ on:
         default: "5"
         type: string
       retry_ids:
-        description: "Optional comma-separated list of up to 50 level IDs. Only these pending IDs are eligible; their six-hour cooldown is bypassed."
+        description: "Optional comma-separated list of up to 50 level IDs. Missing IDs get safe pending rows; archived or already-playable rows are skipped."
         required: false
         type: string
 

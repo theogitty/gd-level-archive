@@ -74,7 +74,7 @@ const server = createServer(async (request, response) => {
       discoveryOnlySupported: true,
       boomlingsMinusOneDiagnosticsVersion: 1,
       boomlingsDownloadClientFieldsVersion: 1,
-      targetedRetryVersion: 1,
+      targetedRetryVersion: 2,
       targetedRetryMaxIds: MAX_TARGETED_RETRY_IDS,
       targetedRetryMaxLevels: MAX_TARGETED_LEVELS_PER_RUN
     });
@@ -199,7 +199,7 @@ const server = createServer(async (request, response) => {
       jobId,
       options,
       message: retryIds.length
-        ? "Targeted acquisition batch accepted. Only the supplied pending IDs are eligible; inspect Railway logs or authenticated GET /status for its result."
+        ? "Targeted acquisition batch accepted. Missing IDs receive a safe pending placeholder; archived or already-playable rows are skipped. Inspect per-ID eligibility in the result."
         : "Acquisition batch accepted. Inspect Railway logs or authenticated GET /status for its result."
     });
     return;

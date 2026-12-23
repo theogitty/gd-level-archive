@@ -110,7 +110,7 @@ Open **Actions → GDLA server-side playable acquisition → Run workflow** and 
 - `max_levels`: the number of targeted IDs to process, from 1 to 50.
 - `retry_ids`: comma-separated numeric level IDs (maximum 50).
 
-For example, set `max_levels=3` and enter `153529137,153578988,153582693` in `retry_ids` to target only those IDs. The server passes this allow-list to the existing Supabase acquisition-queue endpoint. The six-hour cooldown is bypassed only for those explicitly supplied IDs. IDs that are not pending or already have playable data are skipped. The targeted mode never falls back to the general queue.
+For example, set `max_levels=3` and enter `153529137,153578988,153582693` in `retry_ids` to target only those IDs. The server passes this allow-list to the Supabase acquisition-queue endpoint. The six-hour cooldown is bypassed only for those explicitly supplied IDs. If an ID has no archive row, the API creates a minimal pending placeholder (subject to the pending-queue capacity) so the worker can attempt the official playable download. Existing rows are never overwritten: archived IDs are reported as already archived, and pending rows that already contain playable data are left for the hourly uploader. Other non-pending states and queue-capacity failures are reported per ID. The targeted mode never falls back to the general queue.
 
 When `retry_ids` is blank, the run uses the ordinary queue and `max_levels` must be between 1 and 10. A targeted run accepts up to 50 IDs and downloads at most the selected `max_levels`. Requests remain sequential and separated by at least five seconds. No new Railway variables, GitHub secrets, database migration, or Supabase schema change is required.
 

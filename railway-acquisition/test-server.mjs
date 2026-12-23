@@ -44,7 +44,7 @@ try {
   assert.equal(health.discoveryOnlySupported, true);
   assert.equal(health.boomlingsMinusOneDiagnosticsVersion, 1);
   assert.equal(health.boomlingsDownloadClientFieldsVersion, 1);
-  assert.equal(health.targetedRetryVersion, 1);
+  assert.equal(health.targetedRetryVersion, 2);
   assert.equal(health.targetedRetryMaxIds, 50);
   assert.equal(health.targetedRetryMaxLevels, 50);
   assert.ok(health.catalogueDiscoverySurfaces.includes("lists"));

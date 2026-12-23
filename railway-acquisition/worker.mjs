@@ -1427,17 +1427,23 @@ export async function runAcquisitionBatch(options = {}) {
       discovery,
       acquisition: {
         requests: 0, acquired: 0, unavailable: 0, errors: 0,
-        targetedRetryIdsCount: retryIds.length, stopReason: null
+        targetedRetryIdsCount: retryIds.length,
+        targetedStatuses: Array.isArray(initial.targetedStatuses) ? initial.targetedStatuses : [],
+        stopReason: null
       }
     };
     console.log("GDLA_ACQUISITION_RESULT " + JSON.stringify(summary));
     return summary;
   }
 
+  if (retryIds.length) {
+    console.log("TARGETED_RETRY_PREFLIGHT " + JSON.stringify(initial.targetedStatuses || []));
+  }
   console.log("Eligible missing-data levels: " + String(initial.eligibleCount ?? initial.items.length));
   console.log("Maximum this invocation: " + maxLevels);
   console.log("Boomlings playable downloads remain sequential and at least five seconds apart.");
   const acquisition = await processBatch(token, maxLevels, initial, excludedUnavailableIds, retryIds);
+  if (retryIds.length) acquisition.targetedStatuses = Array.isArray(initial.targetedStatuses) ? initial.targetedStatuses : [];
   const summary = {
     startedAt,
     completedAt: new Date().toISOString(),

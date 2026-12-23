@@ -78,12 +78,12 @@ jobs:
                 if (health.ok === true && health.catalogueDiscoveryVersion === 2 &&
                     health.boomlingsMinusOneDiagnosticsVersion === 1 &&
                     health.boomlingsDownloadClientFieldsVersion === 1 &&
-                    health.targetedRetryVersion === 1 &&
+                    health.targetedRetryVersion === 2 &&
                     health.targetedRetryMaxIds === 50 &&
                     health.targetedRetryMaxLevels === 50 &&
                     health.discoveryOnlySupported === true && health.persistentVolumeAttached === true &&
                     required.every((surface) => health.catalogueDiscoverySurfaces?.includes(surface))) {
-                  console.log("Railway worker reports catalogue discovery v2, verified Boomlings download fields, and targeted retry support for up to 50 IDs and downloads.");
+                  console.log("Railway worker reports catalogue discovery v2, verified Boomlings download fields, and targeted retry v2 with per-ID eligibility diagnostics.");
                   process.exit(0);
                 }
               } catch {}
