@@ -348,16 +348,26 @@ Deno.serve(async(req)=>{
    if(excludeIds.length>100||excludeIds.some(id=>!/^[0-9]{1,12}$/.test(id))){
     return reply({error:"The acquisition exclusion list is invalid or too large."},400);
    }
+   const retryRaw=url.searchParams.get("retryIds")||"";
+   const retryIds=retryRaw?retryRaw.split(","):[];
+   if(retryIds.length>50||retryIds.some(id=>!/^[0-9]{1,12}$/.test(id)||id==="0")){
+    return reply({error:"The targeted retry ID list must contain at most 50 positive numeric level IDs."},400);
+   }
+   const uniqueRetryIds=[...new Set(retryIds)];
    const cutoff=Date.now()-6*60*60*1000;
    let query=db.from("levels")
     .select("level_id,title,likes,submitted_at,metadata_json,last_checked_at,last_error",{count:"exact"})
-    .eq("status","pending").is("level_data",null)
-    .or("last_checked_at.is.null,last_checked_at.lt."+cutoff);
+    .eq("status","pending").is("level_data",null);
+   if(uniqueRetryIds.length)query=query.in("level_id",uniqueRetryIds);
+   else query=query.or("last_checked_at.is.null,last_checked_at.lt."+cutoff);
    if(excludeIds.length)query=query.not("level_id","in","("+[...new Set(excludeIds)].join(",")+")");
    const {data,count,error}=await query
     .order("submitted_at",{ascending:true}).order("level_id",{ascending:true}).limit(limit);
    if(error)throw error;
-   return reply({ok:true,eligibleCount:count||0,items:data||[],retryCooldownHours:6,sessionExcluded:excludeIds.length});
+   return reply({
+    ok:true,eligibleCount:count||0,items:data||[],retryCooldownHours:6,
+    cooldownBypassedForExplicitIds:uniqueRetryIds.length,sessionExcluded:excludeIds.length
+   });
   }catch(e){console.error("acquisition queue",e);return reply({ok:false,error:"Could not read the acquisition queue: "+String(e?.message||e).slice(0,220)},503)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/manual-pending")){

@@ -139,6 +139,59 @@ function parseCatalogueResponse(responseText, httpStatus, sort) {
   };
 }
 
+function parseLevelLookupResponse(responseText, httpStatus, requestedId) {
+  const text = String(responseText ?? "");
+  if (httpStatus === 403 && /error code:\s*1005|error\s*1005/i.test(text)) {
+    return { kind: "blocked", reason: "Cloudflare ASN error 1005 during type-10 level lookup" };
+  }
+  if (httpStatus === 403) return { kind: "blocked", reason: "HTTP 403 during type-10 level lookup" };
+  if (httpStatus === 429 || /error code:\s*1015|error\s*1015/i.test(text)) {
+    return { kind: "rate-limited", reason: "Boomlings rate limit during type-10 level lookup" };
+  }
+  if (httpStatus < 200 || httpStatus >= 300) {
+    return { kind: "http-error", reason: "Type-10 level lookup HTTP " + httpStatus };
+  }
+  if (text.trim() === "-1") {
+    return { kind: "rejected", reason: "getGJLevels21.php type=10 also returned -1" };
+  }
+  if (!text.trim()) {
+    return { kind: "invalid", reason: "Type-10 level lookup returned an empty response" };
+  }
+
+  const parsed = parseCatalogueResponse(text, httpStatus, { type: 10, name: "queued-level-id-lookup" });
+  if (parsed.kind !== "ok") return parsed;
+  const record = parsed.records.find((item) => item.id === requestedId);
+  return record
+    ? { kind: "found", record, total: parsed.total }
+    : { kind: "not-found", total: parsed.total };
+}
+
+function buildLevelLookupBody(id) {
+  return new URLSearchParams({
+    secret: COMMON_SECRET,
+    gameVersion: "22",
+    binaryVersion: "51",
+    gdw: "0",
+    type: "10",
+    diff: "-",
+    len: "-",
+    page: "0",
+    total: "0",
+    str: id,
+  });
+}
+
+async function lookupLevelMetadata(id) {
+  const response = await fetch(CATALOGUE_URL, {
+    method: "POST",
+    headers: { "User-Agent": "", "Content-Type": "application/x-www-form-urlencoded" },
+    body: buildLevelLookupBody(id),
+    redirect: "follow",
+    signal: AbortSignal.timeout(30_000),
+  });
+  return parseLevelLookupResponse(await response.text(), response.status, id);
+}
+
 async function fetchCataloguePage(sort, page) {
   const body = new URLSearchParams({
     secret: COMMON_SECRET,
@@ -371,6 +424,18 @@ function parseBoomlingsResponse(responseText, httpStatus, requestedId) {
   };
 }
 
+function parseRetryIds(argv) {
+  const index = argv.indexOf("--retry-ids");
+  if (index === -1) return [];
+  const raw = String(argv[index + 1] || "").trim();
+  if (!raw) throw new Error("--retry-ids requires a comma-separated list of level IDs.");
+  const ids = raw.split(",").map((value) => value.trim());
+  if (ids.length > 50 || ids.some((id) => !/^\d{1,12}$/.test(id) || id === "0")) {
+    throw new Error("--retry-ids accepts 1 to 50 positive numeric level IDs.");
+  }
+  return [...new Set(ids)];
+}
+
 function parseMax(argv) {
   const index = argv.indexOf("--max");
   if (index === -1) return DEFAULT_MAX_LEVELS;
@@ -437,9 +502,10 @@ async function apiRequest(path, token, options = {}) {
   return payload;
 }
 
-async function getQueue(token, excludedIds = new Set()) {
+async function getQueue(token, excludedIds = new Set(), retryIds = []) {
   const params = new URLSearchParams({ limit: String(QUEUE_PAGE_SIZE) });
   if (excludedIds.size) params.set("exclude", [...excludedIds].join(","));
+  if (retryIds.length) params.set("retryIds", retryIds.join(","));
   return await apiRequest("/levels/acquisition-queue?" + params.toString(), token);
 }
 
@@ -513,7 +579,16 @@ function selfTest() {
       catalogue.records[0].difficulty !== "Hard" || catalogue.total !== 1) {
     throw new Error("Self-test failed: catalogue parsing: " + JSON.stringify(catalogue));
   }
-  console.log("SELF-TEST PASSED: response parsing, gzip decode, ID matching, hash1 validation and stop conditions.");
+  const lookupFound = parseLevelLookupResponse(searchFixture, 200, "128");
+  const lookupMissing = parseLevelLookupResponse(searchFixture, 200, "999");
+  const lookupRejected = parseLevelLookupResponse("-1", 200, "128");
+  const lookupBody = buildLevelLookupBody("128");
+  if (lookupFound.kind !== "found" || lookupFound.record.id !== "128" ||
+      lookupMissing.kind !== "not-found" || lookupRejected.kind !== "rejected" ||
+      lookupBody.get("type") !== "10" || lookupBody.get("str") !== "128") {
+    throw new Error("Self-test failed: type-10 ID lookup classification or request parameters.");
+  }
+  console.log("SELF-TEST PASSED: response parsing, gzip decode, ID matching, hash1 validation, type-10 lookup and stop conditions.");
 }
 
 function parsePollMinutes(argv) {
@@ -526,15 +601,19 @@ function parsePollMinutes(argv) {
   return value;
 }
 
-async function processBatch(token, maxLevels, initialQueue, excludedIds) {
+async function processBatch(token, maxLevels, initialQueue, excludedIds, retryIds = []) {
   let acquired = 0;
   let unavailable = 0;
+  let metadataLookups = 0;
+  let metadataFound = 0;
+  let metadataNotFound = 0;
+  let metadataRejected = 0;
   let errors = 0;
   let requests = 0;
   let stopReason = null;
 
   while (requests < maxLevels) {
-    const queue = requests === 0 ? initialQueue : await getQueue(token, excludedIds);
+    const queue = requests === 0 ? initialQueue : await getQueue(token, excludedIds, retryIds);
     const item = queue.items?.[0];
     if (!item) break;
     const id = String(item.level_id);
@@ -561,20 +640,51 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
       break;
     }
     if (result.kind === "unavailable") {
-      const marked = await markUnavailable(token, id, result.reason);
+      // A download endpoint -1 is ambiguous. Cross-check the ID through the
+      // official public type-10 level lookup before recording the retry state.
+      await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
+      const lookup = await lookupLevelMetadata(id);
+      metadataLookups++;
+      if (["blocked", "rate-limited", "http-error", "invalid"].includes(lookup.kind)) {
+        errors++;
+        stopReason = "The follow-up public type-10 ID lookup could not be verified: " +
+          lookup.reason + ". No unavailable cooldown was written.";
+        break;
+      }
+
+      let detail;
+      if (lookup.kind === "found") {
+        metadataFound++;
+        detail = "downloadGJLevel22 returned -1; public type-10 lookup still found the level" +
+          (lookup.record.name ? " (" + lookup.record.name.slice(0, 100) + ")" : "") +
+          ". Playable data was not returned; temporary retry only.";
+      } else if (lookup.kind === "not-found") {
+        metadataNotFound++;
+        detail = "downloadGJLevel22 returned -1; public type-10 lookup returned no matching record. This does not prove deletion; temporary retry only.";
+      } else {
+        metadataRejected++;
+        detail = "downloadGJLevel22 and public type-10 lookup both returned -1. Availability is inconclusive; temporary retry only.";
+      }
+
+      const marked = await markUnavailable(token, id, detail);
       excludedIds.add(id);
-      // A server-side write should normally persist a six-hour cooldown. Keep
-      // an in-memory exclusion as well so a failed/no-op update cannot trap
-      // this process in an endless loop on the first queue row.
+      // Keep a per-session exclusion even if the cooldown write is a no-op.
       while (excludedIds.size > 100) {
         const oldest = excludedIds.values().next().value;
         excludedIds.delete(oldest);
       }
       unavailable++;
+      const lookupLabel = lookup.kind === "found"
+        ? "public metadata FOUND"
+        : lookup.kind === "not-found"
+          ? "no public metadata match"
+          : "type-10 lookup also returned -1";
       if (marked.updated) {
-        console.log("UNAVAILABLE " + id + ": " + result.reason + " (database cooldown set; skipped)");
+        console.log("DOWNLOAD UNAVAILABLE " + id + ": " + lookupLabel +
+          " (six-hour retry cooldown set; row remains pending)");
       } else {
-        console.log("UNAVAILABLE " + id + ": " + result.reason + " (cooldown write was not confirmed; skipped for this session)");
+        console.log("DOWNLOAD UNAVAILABLE " + id + ": " + lookupLabel +
+          " (cooldown write not confirmed; skipped for this session)");
       }
     } else if (result.kind === "playable") {
       try {
@@ -595,7 +705,9 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
     if (requests < maxLevels) await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
   }
 
-  const summary = { requests, acquired, unavailable, errors, stopReason };
+  const summary = {
+    requests, acquired, unavailable, metadataLookups, metadataFound, metadataNotFound, metadataRejected, errors, stopReason
+  };
   console.log("SUMMARY " + JSON.stringify({
     ...summary,
     note: "Imported level data remains pending until the existing hourly Internet Archive uploader verifies and archives it.",
@@ -612,11 +724,15 @@ async function main() {
   const noDiscover = argv.includes("--no-discover");
   const pagesPerSort = parseCatalogPages(argv);
   const pollMinutes = parsePollMinutes(argv);
+  const retryIds = parseRetryIds(argv);
   const token = await promptHiddenSecret();
   if (!token) throw new Error("An owner passphrase is required.");
 
   console.log("Requests will be sequential, at least 5 seconds apart (about 12 per minute).");
   console.log("No player account credentials or download-count increment are used.");
+  if (retryIds.length) {
+    console.log("Targeted retry mode: only the supplied pending IDs are checked; the six-hour cooldown is bypassed only for those IDs.");
+  }
   if (watch) {
     console.log("Continuous mode is enabled. Public catalogue discovery runs every 30 minutes; queue checks run every " +
       pollMinutes + " minute(s) when the queue is empty.");
@@ -638,7 +754,7 @@ async function main() {
         }
       }
     }
-    const initial = await getQueue(token, excludedUnavailableIds);
+    const initial = await getQueue(token, excludedUnavailableIds, retryIds);
     if (!Array.isArray(initial.items)) throw new Error("Archive API did not return an acquisition queue.");
     if (!initial.items.length) {
       if (!watch) {
@@ -652,7 +768,7 @@ async function main() {
 
     console.log("Eligible missing-data levels:", initial.eligibleCount ?? initial.items.length);
     console.log("Maximum this batch:", maxLevels);
-    const summary = await processBatch(token, maxLevels, initial, excludedUnavailableIds);
+    const summary = await processBatch(token, maxLevels, initial, excludedUnavailableIds, retryIds);
     if (summary.stopReason) {
       console.error("Acquisition stopped: " + summary.stopReason);
       break;
