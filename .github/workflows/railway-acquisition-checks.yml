@@ -70,9 +70,10 @@ jobs:
                 const required = ["ranked-tabs", "search-filters", "daily-weekly-event", "lists", "gauntlets", "map-packs"];
                 if (health.ok === true && health.catalogueDiscoveryVersion === 2 &&
                     health.boomlingsMinusOneDiagnosticsVersion === 1 &&
+                    health.boomlingsDownloadClientFieldsVersion === 1 &&
                     health.discoveryOnlySupported === true && health.persistentVolumeAttached === true &&
                     required.every((surface) => health.catalogueDiscoverySurfaces?.includes(surface))) {
-                  console.log("Railway worker reports catalogue discovery v2, Boomlings -1 diagnostics v1, and all requested public surfaces.");
+                  console.log("Railway worker reports catalogue discovery v2, Boomlings -1 diagnostics v1, full client download fields v1, and all requested public surfaces.");
                   process.exit(0);
                 }
               } catch {}
@@ -80,7 +81,7 @@ jobs:
             '; then
               exit 0
             fi
-            echo "Waiting for Railway to finish deploying catalogue discovery v2 (attempt $attempt/36; HTTP $status)."
+            echo "Waiting for Railway to finish deploying acquisition worker updates (attempt $attempt/36; HTTP $status)."
             sleep 10
           done
           echo "Railway did not report catalogue discovery v2 within six minutes."
