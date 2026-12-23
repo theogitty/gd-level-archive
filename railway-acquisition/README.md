@@ -1,6 +1,6 @@
 # GDLA Railway acquisition worker
 
-This isolated, bounded Railway service reuses GDLA's official Boomlings catalogue parsing, playable-data decoding, hash1 validation, six-hour unavailable cooldown and archive-api import endpoints.
+This isolated, bounded Railway service reuses GDLA's official Boomlings catalogue parsing, playable-data decoding, hash1 validation, a six-hour retry cooldown, a public type-10 metadata lookup after download `-1`, and the archive-api import endpoints.
 
 ## Safety boundaries
 
@@ -8,6 +8,7 @@ This isolated, bounded Railway service reuses GDLA's official Boomlings catalogu
 - A batch starts only after an authenticated POST to /run.
 - One batch downloads at most 10 levels; normal scheduled batches use 5.
 - Playable downloads are sequential and at least five seconds apart.
+- A download endpoint `-1` triggers a second public type-10 level-ID lookup. Logs distinguish metadata found, no public metadata match, and a type-10 rejection; none is treated as proof of deletion.
 - Cloudflare blocks and Boomlings rate-limit responses stop the affected operation. No proxies, IP rotation or network-restriction bypasses are used.
 - Temporary Supabase/network errors receive bounded retries with backoff.
 - Playable data is imported to the existing Supabase acquisition API. The existing hourly Internet Archive uploader remains responsible for IA uploads.
@@ -93,7 +94,7 @@ To run it manually, open **Actions → GDLA automatic public catalogue discovery
 The separate `railway-acquisition-until-success.yml` workflow retries acquisition without requiring repeated manual launches.
 
 It runs one bounded batch every 15 minutes, at UTC minutes 7, 22, 37, and 52. Those offset times avoid the conventional quarter-hour boundaries and are intended to reduce scheduler contention. It checks the authenticated worker `/status` endpoint for the completed batch result, and:
-- Leaves the workflow enabled when no playable levels were imported (including batches where Boomlings returned `-1` or the eligible queue is temporarily empty because of the six-hour cooldown).
+- Leaves the workflow enabled when no playable levels were imported (including batches where Boomlings returned `-1`, which now triggers a type-10 public metadata lookup, or the eligible queue is temporarily empty because of the six-hour cooldown).
 - Disables itself automatically as soon as the worker reports `acquisition.acquired > 0`. That means playable data was successfully imported into Supabase; the existing hourly Internet Archive uploader remains responsible for IA uploads.
 
 To opt in, keep the existing repository Actions variable `RAILWAY_ACQUISITION_ENABLED=true` and add a second repository Actions variable:
