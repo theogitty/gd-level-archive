@@ -181,6 +181,14 @@ Interpret the `RESULT` lines as follows:
 
 The live probe confirmed all three type-19 control IDs and target `153529137`. The acquisition workers now use type 19 for metadata checks. This does not change the separate playable download request, which must still return validated level data. Test one target retry before processing the rest of the older batch.
 
+The public metadata lookup and playable download endpoint are separate operations. If a level appears in the catalogue but its playable download returns `-1`, use this additional read-only comparison probe before changing the acquisition worker:
+
+```powershell
+node scripts/probe-boomlings-download-client-fields.mjs 154466344
+```
+
+It always tests control ID `128` first, then the supplied target. Unlike the basic downloader probe, it includes the documented client fields `gameVersion=22`, `binaryVersion=51`, and `dvs=3` (Windows). It omits account identifiers, passwords, and `inc=1`; it makes no archive/database writes and does not change retry cooldowns. This is a diagnostic comparison only; do not change production download requests unless the control and target results demonstrate that the additional fields matter.
+
 To retry only specific pending IDs immediately, without waiting for their six-hour cooldown, use `--retry-ids`. This bypass applies only to the IDs you explicitly list, and the API still requires each row to be pending with no playable data. For the 17 IDs from the earlier failed batch, run this from the repository root in PowerShell:
 
 ```powershell

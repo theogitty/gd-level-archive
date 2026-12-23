@@ -61,6 +61,8 @@ jobs:
           node scripts/probe-boomlings-access.mjs --self-test
           node --check scripts/probe-boomlings-id-lookup.mjs
           node scripts/probe-boomlings-id-lookup.mjs --self-test
+          node --check scripts/probe-boomlings-download-client-fields.mjs
+          node scripts/probe-boomlings-download-client-fields.mjs --self-test
       - name: Check and test archived payload restoration
         run: |
           node --check scripts/restore-archived-level-data.mjs
