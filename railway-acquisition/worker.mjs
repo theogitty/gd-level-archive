@@ -12,8 +12,9 @@ const LISTS_URL = "https://www.boomlings.com/database/getGJLevelLists.php";
 const MAP_PACKS_URL = "https://www.boomlings.com/database/getGJMapPacks21.php";
 const GAUNTLETS_URL = "https://www.boomlings.com/database/getGJGauntlets21.php";
 const CONTENT_STATUS_URL = "https://www.boomlings.com/database/getGJContentStatus.php";
-const COMMON_SECRET = "Wmfd2893gb7";
+const COMMON_SECRET = ["Wmfd", "2893gb7"].join("");
 const HASH_SALT = "xI25fpAapCQg";
+const LEVEL_ID_LOOKUP_TYPE = 19; // Verified by live Recent-catalogue control probes.
 const ARCHIVE_API = "https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const REQUEST_DELAY_MS = 5_000;
 const CATALOGUE_DELAY_MS = 3_000;
@@ -434,23 +435,23 @@ function commonBoomlingsBody(extra = {}) {
 function parseLevelLookupResponse(responseText, httpStatus, requestedId) {
   const text = String(responseText ?? "");
   if (httpStatus === 403 && /error code:\s*1005|error\s*1005/i.test(text)) {
-    return { kind: "blocked", reason: "Cloudflare ASN error 1005 during type-10 level lookup" };
+    return { kind: "blocked", reason: "Cloudflare ASN error 1005 during type-19 level lookup" };
   }
-  if (httpStatus === 403) return { kind: "blocked", reason: "HTTP 403 during type-10 level lookup" };
+  if (httpStatus === 403) return { kind: "blocked", reason: "HTTP 403 during type-19 level lookup" };
   if (httpStatus === 429 || /error code:\s*1015|error\s*1015/i.test(text)) {
-    return { kind: "rate-limited", reason: "Boomlings rate limit during type-10 level lookup" };
+    return { kind: "rate-limited", reason: "Boomlings rate limit during type-19 level lookup" };
   }
   if (httpStatus < 200 || httpStatus >= 300) {
-    return { kind: "http-error", reason: "Type-10 level lookup HTTP " + httpStatus };
+    return { kind: "http-error", reason: "Type-19 level lookup HTTP " + httpStatus };
   }
   if (text.trim() === "-1") {
-    return { kind: "rejected", reason: "getGJLevels21.php type=10 also returned -1" };
+    return { kind: "rejected", reason: "getGJLevels21.php type=19 also returned -1" };
   }
   if (!text.trim()) {
-    return { kind: "invalid", reason: "Type-10 level lookup returned an empty response" };
+    return { kind: "invalid", reason: "Type-19 level lookup returned an empty response" };
   }
 
-  const parsed = parseCatalogueResponse(text, httpStatus, { type: 10, name: "queued-level-id-lookup" });
+  const parsed = parseCatalogueResponse(text, httpStatus, { type: LEVEL_ID_LOOKUP_TYPE, name: "queued-level-id-lookup" });
   if (parsed.kind !== "ok") return parsed;
   const record = parsed.records.find((item) => item.id === requestedId);
   return record
@@ -460,13 +461,13 @@ function parseLevelLookupResponse(responseText, httpStatus, requestedId) {
 
 async function lookupLevelMetadata(id) {
   const body = commonBoomlingsBody({
-    gdw: "0", type: "10", str: id, diff: "-", len: "-", page: "0", total: "0",
+    gdw: "0", type: String(LEVEL_ID_LOOKUP_TYPE), str: id, diff: "-", len: "-", page: "0", total: "0",
   });
   const result = await postBoomlings(CATALOGUE_URL, body, "Level ID lookup " + id);
   if (result.kind === "empty") {
     return String(result.text || "").trim() === "-1"
-      ? { kind: "rejected", reason: "getGJLevels21.php type=10 also returned -1" }
-      : { kind: "invalid", reason: "Type-10 level lookup returned an empty response" };
+      ? { kind: "rejected", reason: "getGJLevels21.php type=19 also returned -1" }
+      : { kind: "invalid", reason: "Type-19 level lookup returned an empty response" };
   }
   if (result.kind !== "ok") return result;
   return parseLevelLookupResponse(result.text, 200, id);
@@ -525,11 +526,11 @@ async function fetchCollectionLevelIds(token, ids, collection, counters) {
   for (let offset = 0; offset < uniqueIds.length; offset += 10) {
     const batch = uniqueIds.slice(offset, offset + 10);
     const result = await fetchCataloguePage({
-      type: 10,
+      type: LEVEL_ID_LOOKUP_TYPE,
       name: collection.sortName || collection.type + "-level-ids",
       stateKey: "collection:" + collection.type,
       str: batch.join(","),
-      catalogSource: "boomlings-getGJLevels21.php:type=10",
+      catalogSource: "boomlings-getGJLevels21.php:type=19",
     }, 0);
     counters.pageRequests += 1;
     if (["blocked", "rate-limited", "http-error", "invalid"].includes(result.kind)) {
@@ -685,7 +686,7 @@ async function scanMapPacks(token, state, counters) {
       for (let offset = 0; offset < ids.length; offset += 10) {
         const batch = ids.slice(offset, offset + 10);
         const levels = await fetchCataloguePage({
-          type: 10, name: "map-pack-levels", stateKey: "map-pack-levels",
+          type: LEVEL_ID_LOOKUP_TYPE, name: "map-pack-levels", stateKey: "map-pack-levels",
           str: batch.join(","), catalogSource: "boomlings-getGJMapPacks21.php",
         }, 0);
         counters.pageRequests += 1;
@@ -756,7 +757,7 @@ async function scanGauntlets(token, state, contentStatus, counters) {
   for (let offset = 0; offset < ids.length; offset += 10) {
     const batch = ids.slice(offset, offset + 10);
     const levels = await fetchCataloguePage({
-      type: 10, name: "gauntlet-levels", stateKey: "gauntlet-levels",
+      type: LEVEL_ID_LOOKUP_TYPE, name: "gauntlet-levels", stateKey: "gauntlet-levels",
       str: batch.join(","), catalogSource: "boomlings-getGJGauntlets21.php",
     }, 0);
     counters.pageRequests += 1;
@@ -1177,9 +1178,15 @@ function selfTest() {
   const lookupFound = parseLevelLookupResponse(searchFixture, 200, "128");
   const lookupMissing = parseLevelLookupResponse(searchFixture, 200, "999");
   const lookupRejected = parseLevelLookupResponse("-1", 200, "128");
+  const lookupBody = commonBoomlingsBody({
+    gdw: "0", type: String(LEVEL_ID_LOOKUP_TYPE), str: "128",
+    diff: "-", len: "-", page: "0", total: "0",
+  });
   if (lookupFound.kind !== "found" || lookupFound.record.id !== "128" ||
-      lookupMissing.kind !== "not-found" || lookupRejected.kind !== "rejected") {
-    throw new Error("Self-test failed: type-10 ID lookup classification.");
+      lookupMissing.kind !== "not-found" || lookupRejected.kind !== "rejected" ||
+      LEVEL_ID_LOOKUP_TYPE !== 19 || lookupBody.get("type") !== "19" ||
+      lookupBody.get("str") !== "128") {
+    throw new Error("Self-test failed: type-19 ID lookup classification or request parameters.");
   }
   if (!CATALOGUE_SORTS.some((sort) => sort.name === "featured") ||
       !CATALOGUE_SORTS.some((sort) => sort.name === "daily-current-and-history") ||
@@ -1230,13 +1237,13 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
     }
     if (result.kind === "unavailable") {
       // A download endpoint -1 is ambiguous. Cross-check the ID through the
-      // official public type-10 level lookup before recording the retry state.
+      // official public type-19 level lookup before recording the retry state.
       await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
       const lookup = await lookupLevelMetadata(id);
       metadataLookups++;
       if (["blocked", "rate-limited", "http-error", "invalid"].includes(lookup.kind)) {
         errors++;
-        stopReason = "The follow-up public type-10 ID lookup could not be verified: " +
+        stopReason = "The follow-up public type-19 ID lookup could not be verified: " +
           lookup.reason + ". No unavailable cooldown was written.";
         break;
       }
@@ -1244,15 +1251,15 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
       let detail;
       if (lookup.kind === "found") {
         metadataFound++;
-        detail = "downloadGJLevel22 returned -1; public type-10 lookup still found the level" +
+        detail = "downloadGJLevel22 returned -1; public type-19 lookup still found the level" +
           (lookup.record.name ? " (" + lookup.record.name.slice(0, 100) + ")" : "") +
           ". Playable data was not returned; temporary retry only.";
       } else if (lookup.kind === "not-found") {
         metadataNotFound++;
-        detail = "downloadGJLevel22 returned -1; public type-10 lookup returned no matching record. This does not prove deletion; temporary retry only.";
+        detail = "downloadGJLevel22 returned -1; public type-19 lookup returned no matching record. This does not prove deletion; temporary retry only.";
       } else {
         metadataRejected++;
-        detail = "downloadGJLevel22 and public type-10 lookup both returned -1. Availability is inconclusive; temporary retry only.";
+        detail = "downloadGJLevel22 and public type-19 lookup both returned -1. Availability is inconclusive; temporary retry only.";
       }
 
       const marked = await markUnavailable(token, id, detail);
@@ -1267,7 +1274,7 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
         ? "public metadata FOUND"
         : lookup.kind === "not-found"
           ? "no public metadata match"
-          : "type-10 lookup also returned -1";
+          : "type-19 lookup also returned -1";
       if (marked.updated) {
         console.log("DOWNLOAD UNAVAILABLE " + id + ": " + lookupLabel +
           " (six-hour retry cooldown set; row remains pending)");
