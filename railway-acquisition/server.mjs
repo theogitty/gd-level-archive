@@ -69,7 +69,8 @@ const server = createServer(async (request, response) => {
       persistentVolumeAttached: Boolean(process.env.RAILWAY_VOLUME_MOUNT_PATH),
       catalogueDiscoveryVersion: 2,
       catalogueDiscoverySurfaces: ["ranked-tabs", "search-filters", "daily-weekly-event", "lists", "gauntlets", "map-packs"],
-      discoveryOnlySupported: true
+      discoveryOnlySupported: true,
+      boomlingsMinusOneDiagnosticsVersion: 1
     });
     return;
   }
