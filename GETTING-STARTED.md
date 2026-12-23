@@ -155,13 +155,13 @@ Catalogue discovery runs at startup and about every 30 minutes. It checks the ne
 
 The fetcher asks for the existing GDLA owner passphrase with hidden terminal input. Enter it only in your own terminal; do not paste it into this chat or save it in the repository. Keep the terminal open and the laptop awake while you want it to continue; press Ctrl+C to stop. A one-time acquisition batch without catalogue discovery is still available as `node scripts/local-boomlings-fetch.mjs --max 100`. To perform a one-time catalogue scan followed by a batch, use `node scripts/local-boomlings-fetch.mjs --discover --max 100`.
 
-**Handling Boomlings `-1` responses:** a `-1` from `downloadGJLevel22.php` is not proof that the level was deleted. The updated worker follows it with a public type-10 lookup through `getGJLevels21.php`. The output distinguishes whether public metadata was found, no matching metadata was returned, or the lookup itself was rejected. All three are treated as temporary retrieval failures; none is labelled as a confirmed deletion. If the lookup is blocked or malformed, the worker stops without setting a retry cooldown.
+**Handling Boomlings `-1` responses:** a `-1` from `downloadGJLevel22.php` is not proof that the level was deleted. The updated worker follows it with a public type-19 lookup through `getGJLevels21.php`. The output distinguishes whether public metadata was found, no matching metadata was returned, or the lookup itself was rejected. All three are treated as temporary retrieval failures; none is labelled as a confirmed deletion. If the lookup is blocked or malformed, the worker stops without setting a retry cooldown.
 
 The public type-10 lookup may return `-1` even for a level that has just appeared in the Recent catalogue. The read-only probe therefore tests the documented comma-separated ID-list form and an alternative lookup type before checking targets:
 
 1. It requests the public **Recent** catalogue using `getGJLevels21.php` with `type=4` and collects three level IDs returned by the server.
 2. It sends all three IDs together, comma-separated, using `type=10`.
-3. If type 10 does not return all three control IDs, it tries `type=19`. The current endpoint documentation describes type 19 as similar to type 10 but with pagination and no star-rate filter; this is an experimental alternative, not a confirmed replacement.
+3. If type 10 does not return all three control IDs, it tries `type=19`. The endpoint documentation describes type 19 as similar to type 10 but with pagination and no star-rate filter. A live read-only probe verified it against three fresh Recent-catalogue control IDs and target `153529137`. The local and Railway workers now use type 19 for these metadata lookups.
 4. **Only if type 10 or type 19 returns all three live control IDs** does it send a combined request containing those controls plus your target ID(s). It checks whether the target IDs are included in that valid response.
 
 Run this from the repository root in PowerShell:
@@ -179,7 +179,7 @@ Interpret the `RESULT` lines as follows:
 - `step=target-batch-lookup` reports the target IDs found and omitted from a single valid response together with the control IDs.
 - `step=target-interpretation` with `valid-batch-response-controls-confirmed` means the target omission is meaningful for that public lookup. It is still not proof the level was deleted.
 
-The type-19 attempt is exploratory because the endpoint documentation labels it as an incompletely understood variant of type 10. Do not retry the other 16 IDs until one of the batch controls succeeds.
+The live probe confirmed all three type-19 control IDs and target `153529137`. The acquisition workers now use type 19 for metadata checks. This does not change the separate playable download request, which must still return validated level data. Test one target retry before processing the rest of the older batch.
 
 To retry only specific pending IDs immediately, without waiting for their six-hour cooldown, use `--retry-ids`. This bypass applies only to the IDs you explicitly list, and the API still requires each row to be pending with no playable data. For the 17 IDs from the earlier failed batch, run this from the repository root in PowerShell:
 
@@ -187,7 +187,7 @@ To retry only specific pending IDs immediately, without waiting for their six-ho
 node scripts/local-boomlings-fetch.mjs --retry-ids 153529137,153578988,153582693,153651685,153681350,153686756,138580358,138603670,138661372,138721309,138783764,139280933,139431088,139674690,139687258,139988432,139990759
 ```
 
-This one-time run does not repeat catalogue discovery. It checks up to 100 matching queue rows by default, downloads sequentially, and will show a separate type-10 lookup result for each `-1`. The command still asks for the existing owner passphrase in hidden terminal input; enter it only in your own terminal.
+This one-time run does not repeat catalogue discovery. It checks up to 100 matching queue rows by default, downloads sequentially, and will show a separate type-19 lookup result for each `-1`. The command still asks for the existing owner passphrase in hidden terminal input; enter it only in your own terminal.
 
 The worker does not request a download-count increment. It stops catalogue discovery for the session if that endpoint returns HTTP 403, Cloudflare 1005, a rate limit or an unexpected response; it can still process existing queue entries if the download endpoint remains reachable. It also stops playable downloads immediately on a block, rate limit, invalid response or import error. It does not rotate IPs or attempt to work around network restrictions.
 
