@@ -1065,7 +1065,7 @@ function normalizeRetryIds(value) {
     throw new Error("retryIds must contain between 1 and " + MAX_TARGETED_RETRY_IDS + " level IDs.");
   }
   const ids = value.map((item) => String(item ?? "").trim());
-  if (ids.some((id) => !/^\\d{1,12}$/.test(id) || id === "0")) {
+  if (ids.some((id) => !/^\d{1,12}$/.test(id) || id === "0")) {
     throw new Error("retryIds may contain only positive numeric level IDs.");
   }
   return [...new Set(ids)];
