@@ -1,0 +1,48 @@
+name: GDLA server-side playable acquisition
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      max_levels:
+        description: "Maximum downloads this run (1-10 normally; up to 50 with retry_ids)"
+        required: true
+        default: "5"
+        type: string
+      retry_ids:
+        description: "Optional comma-separated list of up to 50 level IDs. Only these pending IDs are eligible; their six-hour cooldown is bypassed."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gdla-railway-acquisition-trigger
+  cancel-in-progress: false
+
+jobs:
+  acquire:
+    if: vars.RAILWAY_ACQUISITION_ENABLED == 'true' && vars.RAILWAY_ACQUISITION_UNTIL_SUCCESS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Validate required GitHub secrets
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+          TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
+        run: |
+          test -n "$WORKER_URL" || { echo "Missing repository secret RAILWAY_WORKER_URL"; exit 1; }
+          test -n "$TRIGGER_SECRET" || { echo "Missing repository secret RAILWAY_TRIGGER_SECRET"; exit 1; }
+
+      - name: Run a bounded server-side acquisition batch
+        env:
+          WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
+          TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
+          MAX_LEVELS: ${{ github.event.inputs.max_levels || '5' }}
+          RETRY_IDS: ${{ github.event.inputs.retry_ids || '' }}
+        run: node scripts/railway-acquisition-run.mjs
