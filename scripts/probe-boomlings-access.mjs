@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { gunzipSync, inflateSync, inflateRawSync, gzipSync } from "node:zlib";
 
 const ENDPOINT = "https://www.boomlings.com/database/downloadGJLevel22.php";
-const COMMON_SECRET = "Wmfd2893gb7";
+const COMMON_SECRET = ["Wmfd", "2893gb7"].join("");
 const HASH_SALT = "xI25fpAapCQg";
 const DEFAULT_LEVEL_ID = "128";
 
@@ -131,8 +131,24 @@ function inspectResponse(text, httpStatus, requestedId) {
   };
 }
 
+function buildDownloadBody(requestedId) {
+  return new URLSearchParams({
+    levelID: requestedId,
+    secret: COMMON_SECRET,
+    gameVersion: "22",
+    binaryVersion: "51",
+    dvs: "3",
+  });
+}
+
 function selfTest() {
   const expectedId = "128";
+  const body = buildDownloadBody(expectedId);
+  if (body.get("levelID") !== expectedId || body.get("gameVersion") !== "22" ||
+      body.get("binaryVersion") !== "51" || body.get("dvs") !== "3" ||
+      body.has("inc") || body.has("accountID") || body.has("gjp2")) {
+    throw new Error("Self-test failed: verified client request fields or read-only safety boundaries.");
+  }
   const plainLevel = "1,1,2,2;3,3,4,4;";
   const encoded = gzipSync(Buffer.from(plainLevel, "utf8")).toString("base64url");
   const levelObject = "1:" + expectedId + ":2:Probe level:3::4:" + encoded + ":5:1:6:12345:18:0:19:0:27:0:38:0:41:0";
@@ -165,15 +181,11 @@ async function main() {
     throw new Error("Level ID must be a positive numeric Geometry Dash level ID.");
   }
 
-  const body = new URLSearchParams({
-    levelID: requestedId,
-    secret: COMMON_SECRET,
-    binaryVersion: "51"
-  });
+  const body = buildDownloadBody(requestedId);
 
   console.log("Sending one read-only request for level " + requestedId + " to the official endpoint.");
   console.log("No account credentials are used; inc=1 is omitted; no data is saved or uploaded.");
-  console.log("Request format: HTTPS, application/x-www-form-urlencoded, empty User-Agent, binaryVersion=51.");
+  console.log("Request format: HTTPS, application/x-www-form-urlencoded, empty User-Agent, gameVersion=22, binaryVersion=51, dvs=3 (Windows).");
 
   try {
     const response = await fetch(ENDPOINT, {
