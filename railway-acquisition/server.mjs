@@ -6,6 +6,8 @@ import { runAcquisitionBatch } from "./worker.mjs";
 
 const PORT = Number.parseInt(process.env.PORT || "3000", 10);
 const TRIGGER_SECRET = String(process.env.GDLA_TRIGGER_SECRET || "").trim();
+const MAX_TARGETED_RETRY_IDS = 50;
+const MAX_TARGETED_LEVELS_PER_RUN = 50;
 let running = false;
 let currentJob = null;
 let lastRun = null;
@@ -71,7 +73,10 @@ const server = createServer(async (request, response) => {
       catalogueDiscoverySurfaces: ["ranked-tabs", "search-filters", "daily-weekly-event", "lists", "gauntlets", "map-packs"],
       discoveryOnlySupported: true,
       boomlingsMinusOneDiagnosticsVersion: 1,
-      boomlingsDownloadClientFieldsVersion: 1
+      boomlingsDownloadClientFieldsVersion: 1,
+      targetedRetryVersion: 1,
+      targetedRetryMaxIds: MAX_TARGETED_RETRY_IDS,
+      targetedRetryMaxLevels: MAX_TARGETED_LEVELS_PER_RUN
     });
     return;
   }
@@ -111,11 +116,33 @@ const server = createServer(async (request, response) => {
       sendJson(response, 400, { error: String(error.message || error) });
       return;
     }
+    let retryIds = [];
+    if (body.retryIds !== undefined) {
+      if (!Array.isArray(body.retryIds) || body.retryIds.length < 1 ||
+          body.retryIds.length > MAX_TARGETED_RETRY_IDS) {
+        sendJson(response, 400, {
+          error: "retryIds must be an array containing between 1 and " + MAX_TARGETED_RETRY_IDS + " positive numeric level IDs."
+        });
+        return;
+      }
+      retryIds = body.retryIds.map((value) => String(value ?? "").trim());
+      if (retryIds.some((id) => !/^\d{1,12}$/.test(id) || id === "0")) {
+        sendJson(response, 400, { error: "retryIds may contain only positive numeric level IDs." });
+        return;
+      }
+      retryIds = [...new Set(retryIds)];
+    }
+
     const maxLevels = Number(body.maxLevels ?? process.env.MAX_LEVELS_PER_RUN ?? 5);
-    const discover = body.discover !== false;
+    const discover = body.discover === undefined ? retryIds.length === 0 : body.discover;
     const discoveryOnly = body.discoveryOnly === true;
-    if (!Number.isSafeInteger(maxLevels) || maxLevels < 1 || maxLevels > 10) {
-      sendJson(response, 400, { error: "maxLevels must be an integer from 1 to 10." });
+    const maxAllowedLevels = retryIds.length ? MAX_TARGETED_LEVELS_PER_RUN : 10;
+    if (!Number.isSafeInteger(maxLevels) || maxLevels < 1 || maxLevels > maxAllowedLevels) {
+      sendJson(response, 400, {
+        error: retryIds.length
+          ? "Targeted maxLevels must be an integer from 1 to " + MAX_TARGETED_LEVELS_PER_RUN + "."
+          : "maxLevels must be an integer from 1 to 10 unless retryIds are supplied."
+      });
       return;
     }
     if (typeof discover !== "boolean") {
@@ -124,6 +151,10 @@ const server = createServer(async (request, response) => {
     }
     if (body.discoveryOnly !== undefined && typeof body.discoveryOnly !== "boolean") {
       sendJson(response, 400, { error: "discoveryOnly must be a boolean." });
+      return;
+    }
+    if (retryIds.length && discoveryOnly) {
+      sendJson(response, 400, { error: "Targeted retry and discovery-only mode cannot be combined." });
       return;
     }
     if (discoveryOnly && !discover) {
@@ -141,7 +172,7 @@ const server = createServer(async (request, response) => {
     }
 
     const jobId = new Date().toISOString();
-    const options = { maxLevels, discover, discoveryOnly };
+    const options = { maxLevels, discover, discoveryOnly, ...(retryIds.length ? { retryIds } : {}) };
     running = true;
     currentJob = jobId;
     lastRun = { id: jobId, status: "running", startedAt: jobId, options };
@@ -167,7 +198,9 @@ const server = createServer(async (request, response) => {
       running: true,
       jobId,
       options,
-      message: "Acquisition batch accepted. Inspect Railway logs or authenticated GET /status for its result."
+      message: retryIds.length
+        ? "Targeted acquisition batch accepted. Only the supplied pending IDs are eligible; inspect Railway logs or authenticated GET /status for its result."
+        : "Acquisition batch accepted. Inspect Railway logs or authenticated GET /status for its result."
     });
     return;
   }

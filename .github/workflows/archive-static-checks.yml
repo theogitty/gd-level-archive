@@ -51,10 +51,10 @@ jobs:
         run: node scripts/check-railway-acquisition-schedule.mjs
       - name: Check public-dataset import license gates
         run: node scripts/check-dataset-import-gates.mjs
-      - name: Test self-stopping Railway acquisition retry runner
+      - name: Test continuous Railway acquisition runner
         run: |
-          node --check scripts/railway-acquisition-until-success.mjs
-          node scripts/railway-acquisition-until-success.mjs --self-test
+          node --check scripts/railway-acquisition-run.mjs
+          node scripts/railway-acquisition-run.mjs --self-test
       - name: Check official Boomlings probes without making a network request
         run: |
           node --check scripts/probe-boomlings-access.mjs

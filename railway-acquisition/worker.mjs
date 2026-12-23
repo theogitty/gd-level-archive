@@ -83,6 +83,8 @@ const LIST_DIRECTORY_SORTS = [
   { type: 11, name: "lists-awarded", stateKey: "lists:11" },
 ];
 const QUEUE_PAGE_SIZE = 50;
+const MAX_TARGETED_RETRY_IDS = 50;
+const MAX_TARGETED_LEVELS_PER_RUN = 50;
 const MAX_RAW_LEVEL_BYTES = 32 * 1024 * 1024;
 
 function parsePairs(section, separator = ":") {
@@ -1056,10 +1058,28 @@ async function apiRequest(path, token, options = {}) {
   throw lastError || new Error("Archive API request failed after retries.");
 }
 
-async function getQueue(token, excludedIds = new Set()) {
+function normalizeRetryIds(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error("retryIds must be an array of up to 50 positive numeric level IDs.");
+  if (value.length < 1 || value.length > MAX_TARGETED_RETRY_IDS) {
+    throw new Error("retryIds must contain between 1 and " + MAX_TARGETED_RETRY_IDS + " level IDs.");
+  }
+  const ids = value.map((item) => String(item ?? "").trim());
+  if (ids.some((id) => !/^\d{1,12}$/.test(id) || id === "0")) {
+    throw new Error("retryIds may contain only positive numeric level IDs.");
+  }
+  return [...new Set(ids)];
+}
+
+function buildAcquisitionQueueUrl(excludedIds = new Set(), retryIds = []) {
   const params = new URLSearchParams({ limit: String(QUEUE_PAGE_SIZE) });
   if (excludedIds.size) params.set("exclude", [...excludedIds].join(","));
-  return await apiRequest("/levels/acquisition-queue?" + params.toString(), token);
+  if (retryIds.length) params.set("retryIds", retryIds.join(","));
+  return "/levels/acquisition-queue?" + params.toString();
+}
+
+async function getQueue(token, excludedIds = new Set(), retryIds = []) {
+  return await apiRequest(buildAcquisitionQueueUrl(excludedIds, retryIds), token);
 }
 
 async function markUnavailable(token, id, detail) {
@@ -1123,6 +1143,20 @@ async function downloadLevel(id) {
 }
 
 function selfTest() {
+  const retryIds = normalizeRetryIds(["153529137", "153578988", "153529137"]);
+  const maximumRetryIds = normalizeRetryIds(Array.from({ length: 50 }, (_, index) => String(index + 1)));
+  if (maximumRetryIds.length !== 50 ||
+      retryIds.join(",") !== "153529137,153578988" ||
+      normalizeRetryIds(undefined).length !== 0 ||
+      !buildAcquisitionQueueUrl(new Set(["1"]), retryIds).includes("retryIds=153529137%2C153578988") ||
+      !buildAcquisitionQueueUrl(new Set(["1"]), retryIds).includes("exclude=1")) {
+    throw new Error("Self-test failed: targeted retry ID normalization or queue filtering.");
+  }
+  for (const invalid of ["153529137", [], ["0"], ["not-a-level-id"], Array.from({length: 51}, (_, index) => String(index + 1))]) {
+    let rejected = false;
+    try { normalizeRetryIds(invalid); } catch { rejected = true; }
+    if (!rejected) throw new Error("Self-test failed: invalid targeted retry IDs were accepted.");
+  }
   const id = "128";
   const downloadBody = buildDownloadBody(id);
   if (downloadBody.get("levelID") !== id || downloadBody.get("gameVersion") !== "22" ||
@@ -1209,7 +1243,7 @@ function selfTest() {
   console.log("SELF-TEST PASSED: ranked and filtered catalogues, Lists, Map Packs, Gauntlets, gzip, ID matching and hash1 validation.");
 }
 
-async function processBatch(token, maxLevels, initialQueue, excludedIds) {
+async function processBatch(token, maxLevels, initialQueue, excludedIds, retryIds = []) {
   let acquired = 0;
   let unavailable = 0;
   let metadataLookups = 0;
@@ -1221,7 +1255,7 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
   let stopReason = null;
 
   while (requests < maxLevels) {
-    const queue = requests === 0 ? initialQueue : await getQueue(token, excludedIds);
+    const queue = requests === 0 ? initialQueue : await getQueue(token, excludedIds, retryIds);
     const item = queue.items?.[0];
     if (!item) break;
     const id = String(item.level_id);
@@ -1314,7 +1348,8 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
   }
 
   const summary = {
-    requests, acquired, unavailable, metadataLookups, metadataFound, metadataNotFound, metadataRejected, errors, stopReason
+    requests, acquired, unavailable, metadataLookups, metadataFound, metadataNotFound, metadataRejected, errors,
+    targetedRetryIdsCount: retryIds.length, stopReason
   };
   console.log("SUMMARY " + JSON.stringify({
     ...summary,
@@ -1327,9 +1362,13 @@ export async function runAcquisitionBatch(options = {}) {
   const token = String(process.env.GDLA_ADMIN_TOKEN || "").trim();
   if (!token) throw new Error("GDLA_ADMIN_TOKEN is not configured in the Railway service.");
 
+  const retryIds = normalizeRetryIds(options.retryIds);
   const maxLevels = Number(options.maxLevels ?? process.env.MAX_LEVELS_PER_RUN ?? 5);
-  if (!Number.isSafeInteger(maxLevels) || maxLevels < 1 || maxLevels > 10) {
-    throw new Error("maxLevels must be an integer from 1 to 10.");
+  const maxAllowedLevels = retryIds.length ? MAX_TARGETED_LEVELS_PER_RUN : 10;
+  if (!Number.isSafeInteger(maxLevels) || maxLevels < 1 || maxLevels > maxAllowedLevels) {
+    throw new Error(retryIds.length
+      ? "Targeted maxLevels must be an integer from 1 to " + MAX_TARGETED_LEVELS_PER_RUN + "."
+      : "maxLevels must be an integer from 1 to 10 unless retryIds are supplied.");
   }
   const discover = options.discover !== false;
   const discoveryOnly = options.discoveryOnly === true;
@@ -1372,7 +1411,11 @@ export async function runAcquisitionBatch(options = {}) {
   }
 
   const excludedUnavailableIds = new Set();
-  const initial = await getQueue(token, excludedUnavailableIds);
+  if (retryIds.length) {
+    console.log("Targeted retry mode: only " + retryIds.length +
+      " supplied IDs are eligible; the six-hour cooldown is bypassed only for those IDs.");
+  }
+  const initial = await getQueue(token, excludedUnavailableIds, retryIds);
   if (!Array.isArray(initial.items)) throw new Error("Archive API did not return an acquisition queue.");
 
   if (!initial.items.length) {
@@ -1382,7 +1425,10 @@ export async function runAcquisitionBatch(options = {}) {
       eligibleCount: Number(initial.eligibleCount || 0),
       queueEmpty: true,
       discovery,
-      acquisition: { requests: 0, acquired: 0, unavailable: 0, errors: 0, stopReason: null }
+      acquisition: {
+        requests: 0, acquired: 0, unavailable: 0, errors: 0,
+        targetedRetryIdsCount: retryIds.length, stopReason: null
+      }
     };
     console.log("GDLA_ACQUISITION_RESULT " + JSON.stringify(summary));
     return summary;
@@ -1391,11 +1437,12 @@ export async function runAcquisitionBatch(options = {}) {
   console.log("Eligible missing-data levels: " + String(initial.eligibleCount ?? initial.items.length));
   console.log("Maximum this invocation: " + maxLevels);
   console.log("Boomlings playable downloads remain sequential and at least five seconds apart.");
-  const acquisition = await processBatch(token, maxLevels, initial, excludedUnavailableIds);
+  const acquisition = await processBatch(token, maxLevels, initial, excludedUnavailableIds, retryIds);
   const summary = {
     startedAt,
     completedAt: new Date().toISOString(),
     eligibleCount: Number(initial.eligibleCount || 0),
+    targetedRetryIdsCount: retryIds.length,
     queueEmpty: false,
     discovery,
     acquisition

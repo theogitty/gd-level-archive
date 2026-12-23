@@ -1,4 +1,4 @@
-name: Retry Railway GDLA acquisition until first import
+name: GDLA server-side playable acquisition
 
 on:
   schedule:
@@ -6,17 +6,16 @@ on:
   workflow_dispatch:
     inputs:
       max_levels:
-        description: "Maximum playable downloads in this batch"
+        description: "Maximum downloads this run (1-10 normally; up to 50 with retry_ids)"
         required: true
         default: "5"
-        type: choice
-        options:
-          - "1"
-          - "5"
-          - "10"
+        type: string
+      retry_ids:
+        description: "Optional comma-separated list of up to 50 level IDs. Only these pending IDs are eligible; their six-hour cooldown is bypassed."
+        required: false
+        type: string
 
 permissions:
-  actions: write
   contents: read
 
 concurrency:
@@ -24,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  retry-until-import:
+  acquire:
     if: vars.RAILWAY_ACQUISITION_ENABLED == 'true' && vars.RAILWAY_ACQUISITION_UNTIL_SUCCESS_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -40,11 +39,10 @@ jobs:
           test -n "$WORKER_URL" || { echo "Missing repository secret RAILWAY_WORKER_URL"; exit 1; }
           test -n "$TRIGGER_SECRET" || { echo "Missing repository secret RAILWAY_TRIGGER_SECRET"; exit 1; }
 
-      - name: Run a batch and stop this workflow after the first successful import
+      - name: Run a bounded server-side acquisition batch
         env:
           WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
           TRIGGER_SECRET: ${{ secrets.RAILWAY_TRIGGER_SECRET }}
           MAX_LEVELS: ${{ github.event.inputs.max_levels || '5' }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: node scripts/railway-acquisition-until-success.mjs
+          RETRY_IDS: ${{ github.event.inputs.retry_ids || '' }}
+        run: node scripts/railway-acquisition-run.mjs
