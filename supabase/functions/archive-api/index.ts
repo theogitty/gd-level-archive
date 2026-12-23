@@ -355,10 +355,95 @@ Deno.serve(async(req)=>{
    }
    const uniqueRetryIds=[...new Set(retryIds)];
    const cutoff=Date.now()-6*60*60*1000;
+   let targetedStatuses:any[]=[];
+   let eligibleRetryIds:string[]=[];
+   if(uniqueRetryIds.length){
+    // Targeted retries are also valid for public IDs that do not yet have an
+    // archive row. Create a metadata-light pending placeholder for those IDs,
+    // but never overwrite an existing pending or archived row.
+    const {data:initialRows,error:initialError}=await db.from("levels")
+     .select("level_id,status").in("level_id",uniqueRetryIds);
+    if(initialError)throw initialError;
+    const existingIds=new Set((initialRows||[]).map((row:any)=>String(row.level_id)));
+    const missingIds=uniqueRetryIds.filter(id=>!existingIds.has(id));
+    const createdPlaceholderIds=new Set<string>();
+    if(missingIds.length){
+     const {count:pendingCount,error:countError}=await db.from("levels")
+      .select("level_id",{count:"exact",head:true}).eq("status","pending");
+     if(countError)throw countError;
+     const available=Math.max(0,10000-(pendingCount||0));
+     const now=Date.now();
+     const rowsToCreate=missingIds.slice(0,available).map(id=>({
+      level_id:id,
+      source_url:"https://gdbrowser.com/"+id,
+      status:"pending",
+      title:null,
+      likes:0,
+      submitted_at:now,
+      metadata_json:{
+       name:"",
+       gameVersion:"22",
+       catalogSource:"manual-targeted-retry",
+       submissionMethod:"manual-targeted-retry",
+       targetedAt:new Date(now).toISOString()
+      }
+     }));
+     if(rowsToCreate.length){
+      const {data:createdRows,error:createError}=await db.from("levels")
+       .upsert(rowsToCreate,{onConflict:"level_id",ignoreDuplicates:true}).select("level_id");
+      if(createError)throw createError;
+      for(const row of createdRows||[])createdPlaceholderIds.add(String(row.level_id));
+     }
+    }
+
+    // Re-read after the insert to handle races without ever overwriting rows.
+    const {data:statusRows,error:statusError}=await db.from("levels")
+     .select("level_id,status").in("level_id",uniqueRetryIds);
+    if(statusError)throw statusError;
+    const statusById=new Map((statusRows||[]).map((row:any)=>[String(row.level_id),String(row.status)]));
+    const pendingIds=uniqueRetryIds.filter(id=>statusById.get(id)==="pending");
+    const {data:readyRows,error:readyError}=pendingIds.length
+     ?await db.from("levels").select("level_id").eq("status","pending")
+       .not("level_data","is",null).in("level_id",pendingIds)
+     :{data:[],error:null};
+    if(readyError)throw readyError;
+    const readyIds=new Set((readyRows||[]).map((row:any)=>String(row.level_id)));
+
+    targetedStatuses=uniqueRetryIds.map(id=>{
+     const status=statusById.get(id)||null;
+     const createdPlaceholder=createdPlaceholderIds.has(id);
+     if(!status)return {
+      levelId:id,category:"queue-capacity-full",status:null,
+      playableDataPresent:false,createdPlaceholder:false
+     };
+     if(status!=="pending")return {
+      levelId:id,category:status==="uploaded"?"already-archived":"not-pending",
+      status,playableDataPresent:null,createdPlaceholder
+     };
+     if(readyIds.has(id))return {
+      levelId:id,category:"playable-data-present",status,
+      playableDataPresent:true,createdPlaceholder
+     };
+     return {
+      levelId:id,category:"eligible",status,
+      playableDataPresent:false,createdPlaceholder
+     };
+    });
+    eligibleRetryIds=targetedStatuses.filter(item=>item.category==="eligible").map(item=>item.levelId);
+   }
+
+   if(uniqueRetryIds.length&&!eligibleRetryIds.length){
+    return reply({
+     ok:true,eligibleCount:0,items:[],retryCooldownHours:6,
+     cooldownBypassedForExplicitIds:uniqueRetryIds.length,
+     sessionExcluded:excludeIds.length,targetedStatuses
+    });
+   }
+
    let query=db.from("levels")
     .select("level_id,title,likes,submitted_at,metadata_json,last_checked_at,last_error",{count:"exact"})
     .eq("status","pending").is("level_data",null);
-   if(uniqueRetryIds.length)query=query.in("level_id",uniqueRetryIds);
+   if(uniqueRetryIds.length)query=query.in("level_id",eligibleRetryIds);
    else query=query.or("last_checked_at.is.null,last_checked_at.lt."+cutoff);
    if(excludeIds.length)query=query.not("level_id","in","("+[...new Set(excludeIds)].join(",")+")");
    const {data,count,error}=await query
@@ -366,7 +451,8 @@ Deno.serve(async(req)=>{
    if(error)throw error;
    return reply({
     ok:true,eligibleCount:count||0,items:data||[],retryCooldownHours:6,
-    cooldownBypassedForExplicitIds:uniqueRetryIds.length,sessionExcluded:excludeIds.length
+    cooldownBypassedForExplicitIds:uniqueRetryIds.length,
+    sessionExcluded:excludeIds.length,targetedStatuses
    });
   }catch(e){console.error("acquisition queue",e);return reply({ok:false,error:"Could not read the acquisition queue: "+String(e?.message||e).slice(0,220)},503)}
  }
