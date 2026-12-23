@@ -157,12 +157,12 @@ The fetcher asks for the existing GDLA owner passphrase with hidden terminal inp
 
 **Handling Boomlings `-1` responses:** a `-1` from `downloadGJLevel22.php` is not proof that the level was deleted. The updated worker follows it with a public type-10 lookup through `getGJLevels21.php`. The output distinguishes whether public metadata was found, no matching metadata was returned, or the lookup itself was rejected. All three are treated as temporary retrieval failures; none is labelled as a confirmed deletion. If the lookup is blocked or malformed, the worker stops without setting a retry cooldown.
 
-A type-10 lookup can itself return `-1`, so verify the lookup request independently before interpreting an individual ID. The read-only probe now establishes its control dynamically instead of relying on the fixed example ID 128:
+The public type-10 lookup may return `-1` even for a level that has just appeared in the Recent catalogue. The read-only probe therefore tests the documented comma-separated ID-list form and an alternative lookup type before checking targets:
 
-1. It requests the first page of the public **Recent** catalogue using `getGJLevels21.php` with `type=4`.
-2. It extracts a level ID actually returned by that public catalogue response.
-3. It queries that freshly listed ID through `getGJLevels21.php` with `type=10`.
-4. **Only if type=10 returns a valid level record containing that same control ID** does it query the target IDs you supplied.
+1. It requests the public **Recent** catalogue using `getGJLevels21.php` with `type=4` and collects three level IDs returned by the server.
+2. It sends all three IDs together, comma-separated, using `type=10`.
+3. If type 10 does not return all three control IDs, it tries `type=19`. The current endpoint documentation describes type 19 as similar to type 10 but with pagination and no star-rate filter; this is an experimental alternative, not a confirmed replacement.
+4. **Only if type 10 or type 19 returns all three live control IDs** does it send a combined request containing those controls plus your target ID(s). It checks whether the target IDs are included in that valid response.
 
 Run this from the repository root in PowerShell:
 
@@ -170,16 +170,16 @@ Run this from the repository root in PowerShell:
 node scripts/probe-boomlings-id-lookup.mjs 153529137
 ```
 
-The test is read-only. It sends sequential public requests at least three seconds apart, uses no player or owner credentials, does not contact the archive API, does not change Supabase rows or cooldowns, and does not request download-count increments.
+The test is read-only. Requests are sequential and spaced at least three seconds apart. It uses no player or owner credentials, does not contact the archive API, does not change Supabase rows or cooldowns, and does not request download-count increments. Supply 1 to 10 target IDs per run.
 
 Interpret the `RESULT` lines as follows:
-- `step=recent-catalogue-control` with `recent-control-id-found`: the Recent catalogue returned a valid level ID for use as a live control.
-- `step=type-10-control` with `requested-id-found`: the type-10 lookup is verified for a level that the same connection just retrieved from the public catalogue. The script then proceeds to your target ID(s).
-- If the recent catalogue fails, returns `-1`, or has no valid level IDs, the target tests are skipped. This means no working control could be obtained; it says nothing about the target's existence.
-- If the fresh control's type-10 lookup returns `-1`, is malformed, or does not include that ID, the target tests are skipped. The type-10 path is still unverified on that run; do not infer that the target is missing.
-- Once the control succeeds, each target gets its own result. A target-specific `game-server-returned-minus-one` means that request was rejected, not proof that the level was deleted.
+- `step=recent-catalogue-control` with `recent-control-ids-found`: three fresh IDs were returned by the public Recent catalogue.
+- `step=type-10-batch-control` or `step=type-19-batch-control` with `all-requested-ids-found`: that lookup type successfully resolved all three live control IDs.
+- If both lookup types fail to return all controls, target checks are skipped. This means neither ID-list lookup was validated; it says nothing about your target's existence.
+- `step=target-batch-lookup` reports the target IDs found and omitted from a single valid response together with the control IDs.
+- `step=target-interpretation` with `valid-batch-response-controls-confirmed` means the target omission is meaningful for that public lookup. It is still not proof the level was deleted.
 
-When the control passes, you can rerun the same command with the remaining IDs (up to 19 targets in one run). Do not run that larger batch until the fresh control has passed.
+The type-19 attempt is exploratory because the endpoint documentation labels it as an incompletely understood variant of type 10. Do not retry the other 16 IDs until one of the batch controls succeeds.
 
 To retry only specific pending IDs immediately, without waiting for their six-hour cooldown, use `--retry-ids`. This bypass applies only to the IDs you explicitly list, and the API still requires each row to be pending with no playable data. For the 17 IDs from the earlier failed batch, run this from the repository root in PowerShell:
 
