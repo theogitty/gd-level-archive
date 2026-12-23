@@ -430,6 +430,48 @@ function commonBoomlingsBody(extra = {}) {
     ...extra,
   });
 }
+
+function parseLevelLookupResponse(responseText, httpStatus, requestedId) {
+  const text = String(responseText ?? "");
+  if (httpStatus === 403 && /error code:\s*1005|error\s*1005/i.test(text)) {
+    return { kind: "blocked", reason: "Cloudflare ASN error 1005 during type-10 level lookup" };
+  }
+  if (httpStatus === 403) return { kind: "blocked", reason: "HTTP 403 during type-10 level lookup" };
+  if (httpStatus === 429 || /error code:\s*1015|error\s*1015/i.test(text)) {
+    return { kind: "rate-limited", reason: "Boomlings rate limit during type-10 level lookup" };
+  }
+  if (httpStatus < 200 || httpStatus >= 300) {
+    return { kind: "http-error", reason: "Type-10 level lookup HTTP " + httpStatus };
+  }
+  if (text.trim() === "-1") {
+    return { kind: "rejected", reason: "getGJLevels21.php type=10 also returned -1" };
+  }
+  if (!text.trim()) {
+    return { kind: "invalid", reason: "Type-10 level lookup returned an empty response" };
+  }
+
+  const parsed = parseCatalogueResponse(text, httpStatus, { type: 10, name: "queued-level-id-lookup" });
+  if (parsed.kind !== "ok") return parsed;
+  const record = parsed.records.find((item) => item.id === requestedId);
+  return record
+    ? { kind: "found", record, total: parsed.total }
+    : { kind: "not-found", total: parsed.total };
+}
+
+async function lookupLevelMetadata(id) {
+  const body = commonBoomlingsBody({
+    gdw: "0", type: "10", str: id, diff: "-", len: "-", page: "0", total: "0",
+  });
+  const result = await postBoomlings(CATALOGUE_URL, body, "Level ID lookup " + id);
+  if (result.kind === "empty") {
+    return String(result.text || "").trim() === "-1"
+      ? { kind: "rejected", reason: "getGJLevels21.php type=10 also returned -1" }
+      : { kind: "invalid", reason: "Type-10 level lookup returned an empty response" };
+  }
+  if (result.kind !== "ok") return result;
+  return parseLevelLookupResponse(result.text, 200, id);
+}
+
 async function requestListDirectory(sort, page) {
   const body = commonBoomlingsBody({ type: String(sort.type), page: String(page), str: "", diff: "-" });
   const result = await postBoomlings(LISTS_URL, body, sort.name);
@@ -1132,6 +1174,13 @@ function selfTest() {
   if (filtered.kind !== "ok" || filtered.records[0].catalogSortName !== "recent-platformer") {
     throw new Error("Self-test failed: filtered catalogue parsing.");
   }
+  const lookupFound = parseLevelLookupResponse(searchFixture, 200, "128");
+  const lookupMissing = parseLevelLookupResponse(searchFixture, 200, "999");
+  const lookupRejected = parseLevelLookupResponse("-1", 200, "128");
+  if (lookupFound.kind !== "found" || lookupFound.record.id !== "128" ||
+      lookupMissing.kind !== "not-found" || lookupRejected.kind !== "rejected") {
+    throw new Error("Self-test failed: type-10 ID lookup classification.");
+  }
   if (!CATALOGUE_SORTS.some((sort) => sort.name === "featured") ||
       !CATALOGUE_SORTS.some((sort) => sort.name === "daily-current-and-history") ||
       !CATALOGUE_SORTS.some((sort) => sort.name === "most-downloaded") ||
@@ -1144,6 +1193,10 @@ function selfTest() {
 async function processBatch(token, maxLevels, initialQueue, excludedIds) {
   let acquired = 0;
   let unavailable = 0;
+  let metadataLookups = 0;
+  let metadataFound = 0;
+  let metadataNotFound = 0;
+  let metadataRejected = 0;
   let errors = 0;
   let requests = 0;
   let stopReason = null;
@@ -1176,20 +1229,51 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
       break;
     }
     if (result.kind === "unavailable") {
-      const marked = await markUnavailable(token, id, result.reason);
+      // A download endpoint -1 is ambiguous. Cross-check the ID through the
+      // official public type-10 level lookup before recording the retry state.
+      await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
+      const lookup = await lookupLevelMetadata(id);
+      metadataLookups++;
+      if (["blocked", "rate-limited", "http-error", "invalid"].includes(lookup.kind)) {
+        errors++;
+        stopReason = "The follow-up public type-10 ID lookup could not be verified: " +
+          lookup.reason + ". No unavailable cooldown was written.";
+        break;
+      }
+
+      let detail;
+      if (lookup.kind === "found") {
+        metadataFound++;
+        detail = "downloadGJLevel22 returned -1; public type-10 lookup still found the level" +
+          (lookup.record.name ? " (" + lookup.record.name.slice(0, 100) + ")" : "") +
+          ". Playable data was not returned; temporary retry only.";
+      } else if (lookup.kind === "not-found") {
+        metadataNotFound++;
+        detail = "downloadGJLevel22 returned -1; public type-10 lookup returned no matching record. This does not prove deletion; temporary retry only.";
+      } else {
+        metadataRejected++;
+        detail = "downloadGJLevel22 and public type-10 lookup both returned -1. Availability is inconclusive; temporary retry only.";
+      }
+
+      const marked = await markUnavailable(token, id, detail);
       excludedIds.add(id);
-      // A server-side write should normally persist a six-hour cooldown. Keep
-      // an in-memory exclusion as well so a failed/no-op update cannot trap
-      // this process in an endless loop on the first queue row.
+      // Keep a per-session exclusion even if the cooldown write is a no-op.
       while (excludedIds.size > 100) {
         const oldest = excludedIds.values().next().value;
         excludedIds.delete(oldest);
       }
       unavailable++;
+      const lookupLabel = lookup.kind === "found"
+        ? "public metadata FOUND"
+        : lookup.kind === "not-found"
+          ? "no public metadata match"
+          : "type-10 lookup also returned -1";
       if (marked.updated) {
-        console.log("UNAVAILABLE " + id + ": " + result.reason + " (database cooldown set; skipped)");
+        console.log("DOWNLOAD UNAVAILABLE " + id + ": " + lookupLabel +
+          " (six-hour retry cooldown set; row remains pending)");
       } else {
-        console.log("UNAVAILABLE " + id + ": " + result.reason + " (cooldown write was not confirmed; skipped for this session)");
+        console.log("DOWNLOAD UNAVAILABLE " + id + ": " + lookupLabel +
+          " (cooldown write not confirmed; skipped for this session)");
       }
     } else if (result.kind === "playable") {
       try {
@@ -1210,7 +1294,9 @@ async function processBatch(token, maxLevels, initialQueue, excludedIds) {
     if (requests < maxLevels) await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
   }
 
-  const summary = { requests, acquired, unavailable, errors, stopReason };
+  const summary = {
+    requests, acquired, unavailable, metadataLookups, metadataFound, metadataNotFound, metadataRejected, errors, stopReason
+  };
   console.log("SUMMARY " + JSON.stringify({
     ...summary,
     note: "Imported level data remains pending until the existing hourly Internet Archive uploader verifies and archives it.",
