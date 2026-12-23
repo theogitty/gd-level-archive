@@ -23,11 +23,11 @@ function buildBody(id, type = 10) {
 
 function parseLookupResponse(responseText, httpStatus, requestedId) {
   const text = String(responseText ?? "");
-  if (httpStatus === 403 && /error code:\\s*1005|error\\s*1005/i.test(text)) {
+  if (httpStatus === 403 && /error code:\s*1005|error\s*1005/i.test(text)) {
     return { diagnosis: "cloudflare-asn-block-1005", marker: "http-403" };
   }
   if (httpStatus === 403) return { diagnosis: "http-403-not-classified", marker: "http-403" };
-  if (httpStatus === 429 || /error code:\\s*1015|error\\s*1015/i.test(text)) {
+  if (httpStatus === 429 || /error code:\s*1015|error\s*1015/i.test(text)) {
     return { diagnosis: "rate-limited", marker: "http-429-or-1015" };
   }
   if (httpStatus < 200 || httpStatus >= 300) {
@@ -44,13 +44,13 @@ function parseLookupResponse(responseText, httpStatus, requestedId) {
   }
 
   const pageInfo = (sections[3] || "").split(":");
-  if (pageInfo.length < 3 || pageInfo.slice(0, 3).some((part) => !/^\\d+$/.test(part))) {
+  if (pageInfo.length < 3 || pageInfo.slice(0, 3).some((part) => !/^\d+$/.test(part))) {
     return { diagnosis: "unexpected-response", marker: "invalid-page-info", responsePrefix: text.slice(0, 100) };
   }
 
   const returnedIds = [];
   for (const record of (sections[0] || "").split("|")) {
-    const match = /^1:(\\d+):/.exec(record);
+    const match = /^1:(\d+):/.exec(record);
     if (match) returnedIds.push(match[1]);
   }
   const found = returnedIds.includes(requestedId);
@@ -87,7 +87,7 @@ function parseIds(argv) {
   const values = argv.filter((value) => value !== "--control");
   const ids = [...new Set(values.map((value) => value.trim()))];
   if (!ids.length) throw new Error("Supply one or more numeric level IDs. Example: node scripts/probe-boomlings-id-lookup.mjs 153529137");
-  if (ids.length > 19 || ids.some((id) => !/^\\d{1,12}$/.test(id) || id === "0")) {
+  if (ids.length > 19 || ids.some((id) => !/^\d{1,12}$/.test(id) || id === "0")) {
     throw new Error("Supply 1 to 19 positive numeric level IDs.");
   }
   return ids;
