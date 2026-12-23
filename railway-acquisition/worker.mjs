@@ -1144,7 +1144,9 @@ async function downloadLevel(id) {
 
 function selfTest() {
   const retryIds = normalizeRetryIds(["153529137", "153578988", "153529137"]);
-  if (retryIds.join(",") !== "153529137,153578988" ||
+  const maximumRetryIds = normalizeRetryIds(Array.from({ length: 50 }, (_, index) => String(index + 1)));
+  if (maximumRetryIds.length !== 50 ||
+      retryIds.join(",") !== "153529137,153578988" ||
       normalizeRetryIds(undefined).length !== 0 ||
       !buildAcquisitionQueueUrl(new Set(["1"]), retryIds).includes("retryIds=153529137%2C153578988") ||
       !buildAcquisitionQueueUrl(new Set(["1"]), retryIds).includes("exclude=1")) {
