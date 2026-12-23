@@ -8,11 +8,13 @@ This isolated, bounded Railway service reuses GDLA's official Boomlings catalogu
 - A batch starts only after an authenticated POST to /run.
 - One batch downloads at most 10 levels; normal scheduled batches use 5.
 - Playable downloads are sequential and at least five seconds apart.
+- Download requests include the verified Geometry Dash client fields `gameVersion=22`, `binaryVersion=51`, and `dvs=3` (Windows).
 - A download endpoint `-1` triggers a second public type-19 level-ID lookup. Logs distinguish metadata found, no public metadata match, and a type-19 rejection; none is treated as proof of deletion.
 - Cloudflare blocks and Boomlings rate-limit responses stop the affected operation. No proxies, IP rotation or network-restriction bypasses are used.
 - Temporary Supabase/network errors receive bounded retries with backoff.
 - Playable data is imported to the existing Supabase acquisition API. The existing hourly Internet Archive uploader remains responsible for IA uploads.
 - No Geometry Dash player login credentials are used and the worker does not request inc=1.
+- The service health endpoint exposes `boomlingsDownloadClientFieldsVersion: 1` so the live deployment check can verify this request format.
 - Catalogue pagination and collection cursors are written to ./data/gdla-discovery-state.json. The Railway Volume at /app/data preserves progress across restarts/redeploys.
 - Scheduled catalogue discovery is metadata-only and never downloads playable level data. The separate playable-acquisition retry schedule focuses on pending rows that already have metadata.
 - Public requests are sequential: catalogue/list/pack requests are spaced at least three seconds apart; playable downloads are spaced at least five seconds apart.

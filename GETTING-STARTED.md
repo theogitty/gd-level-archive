@@ -148,7 +148,7 @@ This single command now runs both discovery and retrieval:
 1. It queries the public `getGJLevels21.php` catalogue using recent, most-liked, most-downloaded, trending, featured, awarded, Hall of Fame, Magic, hyped, and available daily/weekly/event history categories.
 2. It paginates through those categories, saving its progress in `gdla-discovery-state.json` beside the script. That state file is local and ignored by Git.
 3. It submits only new numeric IDs to GDLA as metadata-only pending records. Existing IDs are skipped, and the database's 10,000-pending-row limit is respected.
-4. It downloads playable data for eligible pending IDs from the official `downloadGJLevel22.php` endpoint, one at a time, at a minimum five-second interval.
+4. It downloads playable data for eligible pending IDs from the official `downloadGJLevel22.php` endpoint, one at a time, at a minimum five-second interval. The request includes `gameVersion=22`, `binaryVersion=51`, and `dvs=3` (Windows), which were verified against both a known working control and a newly discovered level.
 5. It validates the returned ID, compressed data and Boomlings hash1 before importing. The normal hourly uploader then archives the level.
 
 Catalogue discovery runs at startup and about every 30 minutes. It checks the newest recent page every cycle while also advancing through older pages; it keeps separate cursors for the other catalogue categories. Each cycle checks three pages per category by default (up to 30 results per category), with catalogue requests spaced three seconds apart. To explore faster, you can use `node scripts/local-boomlings-fetch.mjs --watch --catalog-pages 5`; this increases catalogue requests, not the playable-download rate. If the pending queue is full, the crawler retains its cursor so deferred IDs are retried when space becomes available.
@@ -181,7 +181,7 @@ Interpret the `RESULT` lines as follows:
 
 The live probe confirmed all three type-19 control IDs and target `153529137`. The acquisition workers now use type 19 for metadata checks. This does not change the separate playable download request, which must still return validated level data. Test one target retry before processing the rest of the older batch.
 
-The public metadata lookup and playable download endpoint are separate operations. If a level appears in the catalogue but its playable download returns `-1`, use this additional read-only comparison probe before changing the acquisition worker:
+The public metadata lookup and playable download endpoint are separate operations. The playable downloader and the standard read-only access probe now both send the verified client fields `gameVersion=22`, `binaryVersion=51`, and `dvs=3` (Windows). If a level appears in the catalogue but its playable download returns `-1`, use this additional read-only comparison probe before changing the acquisition worker:
 
 ```powershell
 node scripts/probe-boomlings-download-client-fields.mjs 154466344
