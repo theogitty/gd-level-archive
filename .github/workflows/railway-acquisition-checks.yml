@@ -6,23 +6,21 @@ on:
       - railway-acquisition-worker
     paths:
       - "railway-acquisition/**"
+      - "scripts/local-boomlings-fetch.mjs"
       - "scripts/railway-catalogue-discovery.mjs"
       - "scripts/check-railway-acquisition-schedule.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
       - ".github/workflows/railway-catalogue-discovery.yml"
-      - ".github/workflows/railway-acquisition-until-success.yml"
-      - ".github/workflows/railway-acquisition-trigger.yml"
   pull_request:
     branches:
       - main
     paths:
       - "railway-acquisition/**"
+      - "scripts/local-boomlings-fetch.mjs"
       - "scripts/railway-catalogue-discovery.mjs"
       - "scripts/check-railway-acquisition-schedule.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
       - ".github/workflows/railway-catalogue-discovery.yml"
-      - ".github/workflows/railway-acquisition-until-success.yml"
-      - ".github/workflows/railway-acquisition-trigger.yml"
   workflow_dispatch:
 
 permissions:
@@ -46,10 +44,13 @@ jobs:
           node --check worker.mjs
           node --check test-server.mjs
           node --check ../scripts/railway-catalogue-discovery.mjs
+          node --check ../scripts/local-boomlings-fetch.mjs
       - name: Offline worker and server self-tests
         run: npm test
       - name: Offline scheduled catalogue runner self-test
         run: node ../scripts/railway-catalogue-discovery.mjs --self-test
+      - name: Offline local Boomlings worker self-test
+        run: node ../scripts/local-boomlings-fetch.mjs --self-test
       - name: Verify Railway schedule guards
         run: node ../scripts/check-railway-acquisition-schedule.mjs
       - name: Verify the deployed Railway worker has catalogue discovery v2
