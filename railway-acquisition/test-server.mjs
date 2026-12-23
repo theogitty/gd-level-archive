@@ -42,6 +42,7 @@ try {
   assert.equal(health.persistentVolumeAttached, true);
   assert.equal(health.catalogueDiscoveryVersion, 2);
   assert.equal(health.discoveryOnlySupported, true);
+  assert.equal(health.boomlingsMinusOneDiagnosticsVersion, 1);
   assert.ok(health.catalogueDiscoverySurfaces.includes("lists"));
   assert.ok(health.catalogueDiscoverySurfaces.includes("gauntlets"));
   assert.ok(health.catalogueDiscoverySurfaces.includes("map-packs"));

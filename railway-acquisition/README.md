@@ -26,7 +26,7 @@ Requires Node.js 22 or newer.
     npm start
 
 HTTP endpoints:
-- GET /health: public process/configuration health (never returns secrets).
+- GET /health: public process/configuration health and capability versions (never returns secrets). The deployed Boomlings rejection diagnostic is reported as `boomlingsMinusOneDiagnosticsVersion: 1`.
 - GET /status: latest job state; requires x-gdla-trigger-token.
 - POST /run: starts one bounded batch; requires x-gdla-trigger-token.
 
