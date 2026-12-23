@@ -53,7 +53,7 @@ jobs:
         run: node ../scripts/local-boomlings-fetch.mjs --self-test
       - name: Verify Railway schedule guards
         run: node ../scripts/check-railway-acquisition-schedule.mjs
-      - name: Verify the deployed Railway worker has catalogue discovery v2
+      - name: Verify the deployed Railway worker has catalogue discovery v2 and Boomlings diagnostics v1
         if: github.event_name == 'push' && github.ref == 'refs/heads/railway-acquisition-worker'
         env:
           WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
@@ -69,9 +69,10 @@ jobs:
                 const health = JSON.parse(readFileSync("/tmp/gdla-worker-health.json", "utf8"));
                 const required = ["ranked-tabs", "search-filters", "daily-weekly-event", "lists", "gauntlets", "map-packs"];
                 if (health.ok === true && health.catalogueDiscoveryVersion === 2 &&
+                    health.boomlingsMinusOneDiagnosticsVersion === 1 &&
                     health.discoveryOnlySupported === true && health.persistentVolumeAttached === true &&
                     required.every((surface) => health.catalogueDiscoverySurfaces?.includes(surface))) {
-                  console.log("Railway worker reports catalogue discovery v2 and all requested public surfaces.");
+                  console.log("Railway worker reports catalogue discovery v2, Boomlings -1 diagnostics v1, and all requested public surfaces.");
                   process.exit(0);
                 }
               } catch {}
