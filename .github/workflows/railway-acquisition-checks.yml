@@ -9,7 +9,9 @@ on:
       - "scripts/local-boomlings-fetch.mjs"
       - "scripts/railway-catalogue-discovery.mjs"
       - "scripts/check-railway-acquisition-schedule.mjs"
+      - "scripts/railway-acquisition-run.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
+      - ".github/workflows/railway-acquisition.yml"
       - ".github/workflows/railway-catalogue-discovery.yml"
   pull_request:
     branches:
@@ -19,7 +21,9 @@ on:
       - "scripts/local-boomlings-fetch.mjs"
       - "scripts/railway-catalogue-discovery.mjs"
       - "scripts/check-railway-acquisition-schedule.mjs"
+      - "scripts/railway-acquisition-run.mjs"
       - ".github/workflows/railway-acquisition-checks.yml"
+      - ".github/workflows/railway-acquisition.yml"
       - ".github/workflows/railway-catalogue-discovery.yml"
   workflow_dispatch:
 
@@ -43,10 +47,13 @@ jobs:
           node --check server.mjs
           node --check worker.mjs
           node --check test-server.mjs
+          node --check ../scripts/railway-acquisition-run.mjs
           node --check ../scripts/railway-catalogue-discovery.mjs
           node --check ../scripts/local-boomlings-fetch.mjs
       - name: Offline worker and server self-tests
         run: npm test
+      - name: Offline continuous acquisition runner self-test
+        run: node ../scripts/railway-acquisition-run.mjs --self-test
       - name: Offline scheduled catalogue runner self-test
         run: node ../scripts/railway-catalogue-discovery.mjs --self-test
       - name: Offline local Boomlings worker self-test
@@ -71,9 +78,12 @@ jobs:
                 if (health.ok === true && health.catalogueDiscoveryVersion === 2 &&
                     health.boomlingsMinusOneDiagnosticsVersion === 1 &&
                     health.boomlingsDownloadClientFieldsVersion === 1 &&
+                    health.targetedRetryVersion === 1 &&
+                    health.targetedRetryMaxIds === 50 &&
+                    health.targetedRetryMaxLevels === 50 &&
                     health.discoveryOnlySupported === true && health.persistentVolumeAttached === true &&
                     required.every((surface) => health.catalogueDiscoverySurfaces?.includes(surface))) {
-                  console.log("Railway worker reports catalogue discovery v2, Boomlings -1 diagnostics v1, full client download fields v1, and all requested public surfaces.");
+                  console.log("Railway worker reports catalogue discovery v2, verified Boomlings download fields, and targeted retry support for up to 50 IDs and downloads.");
                   process.exit(0);
                 }
               } catch {}
@@ -84,6 +94,6 @@ jobs:
             echo "Waiting for Railway to finish deploying acquisition worker updates (attempt $attempt/36; HTTP $status)."
             sleep 10
           done
-          echo "Railway did not report catalogue discovery v2 within six minutes."
+          echo "Railway did not report the expected catalogue and targeted-retry capabilities within six minutes."
           cat /tmp/gdla-worker-health.json 2>/dev/null || true
           exit 1
