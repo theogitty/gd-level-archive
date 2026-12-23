@@ -157,6 +157,17 @@ The fetcher asks for the existing GDLA owner passphrase with hidden terminal inp
 
 **Handling Boomlings `-1` responses:** a `-1` from `downloadGJLevel22.php` is not proof that the level was deleted. The updated worker follows it with a public type-10 lookup through `getGJLevels21.php`. The output distinguishes whether public metadata was found, no matching metadata was returned, or the lookup itself was rejected. All three are treated as temporary retrieval failures; none is labelled as a confirmed deletion. If the lookup is blocked or malformed, the worker stops without setting a retry cooldown.
 
+A type-10 lookup can itself return `-1`, so verify the lookup request independently before interpreting an individual ID. The repository includes a read-only control probe that always checks the documented example level 128 first and then checks your supplied IDs. It makes no archive/database writes and sets no cooldown:
+
+```powershell
+node scripts/probe-boomlings-id-lookup.mjs 153529137
+```
+
+Interpret it as follows:
+- If ID 128 is `requested-id-found` but the target is `game-server-returned-minus-one`, the target-specific lookup is being rejected or unavailable.
+- If both IDs return `game-server-returned-minus-one`, the type-10 lookup path itself is not validated on that connection; do not infer anything about the target's existence from it.
+- If ID 128 is found and the target is `valid-list-without-requested-id` or `valid-empty-list`, the endpoint returned a valid list but omitted that ID. This is stronger evidence that the ID is not available from that public lookup, but is still not proof of deletion.
+
 To retry only specific pending IDs immediately, without waiting for their six-hour cooldown, use `--retry-ids`. This bypass applies only to the IDs you explicitly list, and the API still requires each row to be pending with no playable data. For the 17 IDs from the earlier failed batch, run this from the repository root in PowerShell:
 
 ```powershell
