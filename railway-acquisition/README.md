@@ -16,7 +16,7 @@ This isolated, bounded Railway service reuses GDLA's official Boomlings catalogu
 - No Geometry Dash player login credentials are used and the worker does not request inc=1.
 - The service health endpoint exposes `boomlingsDownloadClientFieldsVersion: 1` so the live deployment check can verify this request format.
 - Catalogue pagination and collection cursors are written to ./data/gdla-discovery-state.json. The Railway Volume at /app/data preserves progress across restarts/redeploys.
-- Scheduled catalogue discovery is metadata-only and never downloads playable level data. The separate playable-acquisition retry schedule focuses on pending rows that already have metadata.
+- Scheduled catalogue discovery is metadata-only and never downloads playable level data. The independent 15-minute playable-acquisition schedule continuously processes pending rows that already have metadata.
 - Public requests are sequential: catalogue/list/pack requests are spaced at least three seconds apart; playable downloads are spaced at least five seconds apart.
 - No Supabase migration or database schema change is required.
 
@@ -91,22 +91,30 @@ The discovery job does not fetch playable level data. It cannot mark a level arc
 
 To run it manually, open **Actions → GDLA automatic public catalogue discovery → Run workflow**. The workflow reuses `RAILWAY_ACQUISITION_ENABLED`, `RAILWAY_WORKER_URL` and `RAILWAY_TRIGGER_SECRET`; it requires no new secret or variable.
 
-## Retry automatically until the first successful import
+## Continuous server-side playable acquisition and manual targeted retries
 
-The separate `railway-acquisition-until-success.yml` workflow retries acquisition without requiring repeated manual launches.
+The **GDLA server-side playable acquisition** workflow runs every 15 minutes at UTC minutes 7, 22, 37, and 52. It does not disable itself after the first successful import. Each scheduled cycle starts a bounded batch of up to five eligible levels, waits for Railway to finish, and leaves the schedule enabled for future pending work.
 
-It runs one bounded batch every 15 minutes, at UTC minutes 7, 22, 37, and 52. Those offset times avoid the conventional quarter-hour boundaries and are intended to reduce scheduler contention. It checks the authenticated worker `/status` endpoint for the completed batch result, and:
-- Leaves the workflow enabled when no playable levels were imported (including batches where Boomlings returned `-1`, which now triggers a type-19 public metadata lookup, or the eligible queue is temporarily empty because of the six-hour cooldown).
-- Disables itself automatically as soon as the worker reports `acquisition.acquired > 0`. That means playable data was successfully imported into Supabase; the existing hourly Internet Archive uploader remains responsible for IA uploads.
+The workflow shares the Railway concurrency group with catalogue discovery and the legacy manual trigger, so scheduled and manual jobs do not intentionally overlap. It reuses the existing `RAILWAY_ACQUISITION_ENABLED` and `RAILWAY_ACQUISITION_UNTIL_SUCCESS_ENABLED` repository Actions variables as explicit opt-in switches. The second variable retains its historical name; it now gates the continuous schedule and manual retry control.
 
-To opt in, keep the existing repository Actions variable `RAILWAY_ACQUISITION_ENABLED=true` and add a second repository Actions variable:
+Normal scheduled batches:
+- Read only pending rows with missing playable data.
+- Respect the existing six-hour retry cooldown after ambiguous/unavailable downloads.
+- Download sequentially with at least five seconds between playable requests.
+- Stop on rate limits, Cloudflare blocks, invalid responses, or permanent import failures.
+- Import verified playable data into Supabase; the existing hourly Internet Archive uploader remains responsible for verification and archival.
 
-- `RAILWAY_ACQUISITION_UNTIL_SUCCESS_ENABLED=true`
+### Manually retry specific IDs
 
-The workflow reuses `RAILWAY_WORKER_URL` and `RAILWAY_TRIGGER_SECRET`; no additional secret is needed. It uses the workflow's `GITHUB_TOKEN` with `actions: write` solely to disable this workflow after the first successful import. The legacy trigger workflow no longer has a cron schedule, so `RAILWAY_ACQUISITION_SCHEDULE_ENABLED` is no longer needed and can remain unset/false.
+Open **Actions → GDLA server-side playable acquisition → Run workflow** and enter:
+- `max_levels`: the number of targeted IDs to process, from 1 to 50.
+- `retry_ids`: comma-separated numeric level IDs (maximum 50).
 
-You can also start it manually from GitHub Actions. Scheduled batches use five levels; a manual run can select 1, 5, or 10. Set `RAILWAY_ACQUISITION_ENABLED=false` to stop it before success, or disable this workflow in the Actions UI. After a successful import, GitHub marks this workflow as disabled automatically.
+For example, set `max_levels=3` and enter `153529137,153578988,153582693` in `retry_ids` to target only those IDs. The server passes this allow-list to the existing Supabase acquisition-queue endpoint. The six-hour cooldown is bypassed only for those explicitly supplied IDs. IDs that are not pending or already have playable data are skipped. The targeted mode never falls back to the general queue.
 
+When `retry_ids` is blank, the run uses the ordinary queue and `max_levels` must be between 1 and 10. A targeted run accepts up to 50 IDs and downloads at most the selected `max_levels`. Requests remain sequential and separated by at least five seconds. No new Railway variables, GitHub secrets, database migration, or Supabase schema change is required.
+
+The new workflow uses `scripts/railway-acquisition-run.mjs`, which polls the authenticated Railway `/status` endpoint and reports the import result. It does not require the workflow-write permission previously used by the self-disabling retry job.
 
 ## Recommended first live test
 
