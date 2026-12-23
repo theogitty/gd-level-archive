@@ -31,6 +31,7 @@ export function interpretWorkerRun(lastRun, expectedJobId) {
     unavailable: Number(acquisition.unavailable || 0),
     errors: Number(acquisition.errors || 0),
     targetedRetryIdsCount: Number(acquisition.targetedRetryIdsCount || lastRun.result?.targetedRetryIdsCount || 0),
+    targetedStatuses: Array.isArray(acquisition.targetedStatuses) ? acquisition.targetedStatuses : [],
     queueEmpty: Boolean(lastRun.result?.queueEmpty),
     stopReason: acquisition.stopReason || null,
   };
@@ -135,6 +136,7 @@ async function main() {
     errors: completedOutcome.errors,
     queueEmpty: completedOutcome.queueEmpty,
     stopReason: completedOutcome.stopReason,
+    targetedStatuses: completedOutcome.targetedStatuses,
   }));
   if (completedOutcome.acquired > 0) {
     console.log(
@@ -164,7 +166,10 @@ function selfTest() {
     interpretWorkerRun({
       id: "expected",
       status: "completed",
-      result: { acquisition: { acquired: 3, requests: 3, targetedRetryIdsCount: 4 } },
+      result: { acquisition: {
+        acquired: 3, requests: 3, targetedRetryIdsCount: 4,
+        targetedStatuses: [{ levelId: "153529137", category: "eligible", status: "pending" }]
+      } },
     }, "expected").acquired,
     3
   );
