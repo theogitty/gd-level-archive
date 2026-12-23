@@ -1,10 +1,11 @@
-// Read-only control probe for the official getGJLevels21.php type-10 ID lookup.
-// Gets a fresh public level ID from the type-4 Recent catalogue, verifies that ID with
-// type=10, and only then checks the supplied target IDs.
-// Sends no player credentials, does not contact the archive API, and makes no database writes.
+// Read-only diagnostic for the official getGJLevels21.php ID-list lookup.
+// Gets several IDs from the public Recent catalogue, tests type=10 with a comma-separated
+// batch, then tests documented type=19 only if type=10 is inconclusive.
+// Target IDs are tested only after one lookup type successfully returns every live control ID.
 const ENDPOINT = "https://www.boomlings.com/database/getGJLevels21.php";
 const COMMON_SECRET = "Wmfd2893gb7";
 const REQUEST_DELAY_MS = 3_000;
+const CONTROL_ID_COUNT = 3;
 
 function buildBody(str, type) {
   return new URLSearchParams({
@@ -35,7 +36,7 @@ function extractLevelIds(section) {
     const match = /^1:(\d+):/.exec(record);
     if (match) ids.push(match[1]);
   }
-  return ids;
+  return [...new Set(ids)];
 }
 
 function classifyHttpFailure(responseText, httpStatus) {
@@ -71,18 +72,22 @@ function parseRecentCatalogueResponse(responseText, httpStatus) {
     };
   }
   const ids = extractLevelIds(sections[0]);
-  if (!ids.length) {
-    return { diagnosis: "recent-catalogue-had-no-level-ids", marker: "valid-empty-list" };
+  if (ids.length < CONTROL_ID_COUNT) {
+    return {
+      diagnosis: "recent-catalogue-too-few-level-ids",
+      marker: "valid-recent-catalogue",
+      returnedIds: ids
+    };
   }
   return {
-    diagnosis: "recent-control-id-found",
+    diagnosis: "recent-control-ids-found",
     marker: "valid-recent-catalogue",
-    controlLevelId: ids[0],
+    controlLevelIds: ids.slice(0, CONTROL_ID_COUNT),
     returnedCount: ids.length
   };
 }
 
-function parseLookupResponse(responseText, httpStatus, requestedId) {
+function parseIdListResponse(responseText, httpStatus, requestedIds) {
   const text = String(responseText ?? "");
   const httpFailure = classifyHttpFailure(text, httpStatus);
   if (httpFailure) return httpFailure;
@@ -101,51 +106,63 @@ function parseLookupResponse(responseText, httpStatus, requestedId) {
   }
 
   const returnedIds = extractLevelIds(sections[0]);
-  const found = returnedIds.includes(requestedId);
+  const foundIds = requestedIds.filter((id) => returnedIds.includes(id));
+  const missingIds = requestedIds.filter((id) => !returnedIds.includes(id));
   return {
-    diagnosis: found ? "requested-id-found" : returnedIds.length ? "valid-list-without-requested-id" : "valid-empty-list",
+    diagnosis: foundIds.length === requestedIds.length
+      ? "all-requested-ids-found"
+      : foundIds.length
+        ? "partial-requested-ids-found"
+        : returnedIds.length
+          ? "valid-list-without-requested-ids"
+          : "valid-empty-list",
     marker: "valid-level-list",
+    requestedCount: requestedIds.length,
+    foundCount: foundIds.length,
+    foundIds,
+    missingIds,
     returnedCount: returnedIds.length,
-    requestedIdFound: found,
-    returnedIds: returnedIds.slice(0, 10)
+    returnedIds: returnedIds.slice(0, 15)
   };
 }
 
 function selfTest() {
   const recentBody = buildBody("", 4);
-  const lookupBody = buildBody("128", 10);
+  const type10Body = buildBody("128,129,130", 10);
+  const type19Body = buildBody("128,129,130", 19);
   if (recentBody.get("type") !== "4" || recentBody.get("str") !== "" ||
-      lookupBody.get("type") !== "10" || lookupBody.get("str") !== "128" ||
-      lookupBody.get("secret") !== COMMON_SECRET ||
-      lookupBody.get("gameVersion") !== "22" || lookupBody.get("binaryVersion") !== "51") {
-    throw new Error("Self-test failed: Recent/type-10 request bodies.");
+      type10Body.get("type") !== "10" || type10Body.get("str") !== "128,129,130" ||
+      type19Body.get("type") !== "19" || type19Body.get("str") !== "128,129,130" ||
+      type10Body.get("secret") !== COMMON_SECRET ||
+      type10Body.get("gameVersion") !== "22" || type10Body.get("binaryVersion") !== "51") {
+    throw new Error("Self-test failed: Recent/type-10/type-19 request bodies.");
   }
 
-  const fixture = "1:128:2:Example:3::4:abc|1:129:2:Example 2:3::4:def#129:User:123##2:0:10#hash";
+  const fixture = "1:128:2:Example:3::4:abc|1:129:2:Example 2:3::4:def|1:130:2:Example 3:3::4:ghi#129:User:123##3:0:3#hash";
   const recent = parseRecentCatalogueResponse(fixture, 200);
-  const found = parseLookupResponse(fixture, 200, "128");
-  const missing = parseLookupResponse(fixture, 200, "777");
-  const rejected = parseLookupResponse("-1", 200, "128");
-  const recentRejected = parseRecentCatalogueResponse("-1", 200);
-  if (recent.diagnosis !== "recent-control-id-found" || recent.controlLevelId !== "128" ||
-      found.diagnosis !== "requested-id-found" ||
-      missing.diagnosis !== "valid-list-without-requested-id" ||
-      rejected.diagnosis !== "game-server-returned-minus-one" ||
-      recentRejected.diagnosis !== "recent-catalogue-returned-minus-one") {
-    throw new Error("Self-test failed: Recent/type-10 response classifications.");
+  const allFound = parseIdListResponse(fixture, 200, ["128", "129", "130"]);
+  const partial = parseIdListResponse(fixture, 200, ["128", "777"]);
+  const missing = parseIdListResponse(fixture, 200, ["777", "778"]);
+  const rejected = parseIdListResponse("-1", 200, ["128", "129"]);
+  if (recent.diagnosis !== "recent-control-ids-found" ||
+      recent.controlLevelIds.join(",") !== "128,129,130" ||
+      allFound.diagnosis !== "all-requested-ids-found" ||
+      partial.diagnosis !== "partial-requested-ids-found" ||
+      missing.diagnosis !== "valid-list-without-requested-ids" ||
+      rejected.diagnosis !== "game-server-returned-minus-one") {
+    throw new Error("Self-test failed: Recent/type-10/type-19 response classifications.");
   }
-  console.log("SELF-TEST PASSED: Recent catalogue control, type-10 requests, and response classifications.");
+  console.log("SELF-TEST PASSED: Recent catalogue, comma-separated type-10/type-19 batches, and response classifications.");
 }
 
 function parseIds(argv) {
   if (argv.includes("--self-test")) return [];
-  const values = argv.filter((value) => value !== "--control");
-  const ids = [...new Set(values.map((value) => value.trim()))];
+  const ids = [...new Set(argv.map((value) => value.trim()))];
   if (!ids.length) {
     throw new Error("Supply one or more numeric target IDs. Example: node scripts/probe-boomlings-id-lookup.mjs 153529137");
   }
-  if (ids.length > 19 || ids.some((id) => !/^\d{1,12}$/.test(id) || id === "0")) {
-    throw new Error("Supply 1 to 19 positive numeric target IDs.");
+  if (ids.length > 10 || ids.some((id) => !/^\d{1,12}$/.test(id) || id === "0")) {
+    throw new Error("Supply 1 to 10 positive numeric target IDs per run.");
   }
   return ids;
 }
@@ -174,13 +191,14 @@ async function probeRecentCatalogue() {
   };
 }
 
-async function probeType10(id, role) {
-  const { response, text } = await post(buildBody(id, 10));
+async function probeIdList(ids, type, role) {
+  const { response, text } = await post(buildBody(ids.join(","), type));
   return {
     role,
-    requestedLevelId: id,
+    lookupType: type,
+    requestedLevelIds: ids,
     httpStatus: response.status,
-    ...parseLookupResponse(text, response.status, id),
+    ...parseIdListResponse(text, response.status, ids),
     responseBytes: Buffer.byteLength(text)
   };
 }
@@ -193,14 +211,18 @@ function isHardStop(diagnosis) {
     diagnosis === "unexpected-response";
 }
 
-function networkErrorResult(step, error, id) {
+function networkErrorResult(step, error, ids) {
   return {
     step,
-    ...(id ? { requestedLevelId: id } : {}),
+    ...(ids ? { requestedLevelIds: ids } : {}),
     diagnosis: "network-or-runtime-error",
     error: String(error).slice(0, 220),
     cause: String(error?.cause?.code || error?.cause?.message || "").slice(0, 120)
   };
+}
+
+function delay() {
+  return new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
 }
 
 async function main() {
@@ -208,8 +230,9 @@ async function main() {
   if (argv.includes("--self-test")) return selfTest();
   const targetIds = parseIds(argv);
 
-  console.log("Read-only Boomlings Recent/type-10 control probe.");
-  console.log("It checks the public Recent catalogue, verifies a freshly listed ID through type=10, then checks your target IDs.");
+  console.log("Read-only Boomlings ID-list diagnostic.");
+  console.log("It checks the Recent catalogue, tests type=10 with three comma-separated live IDs, and then tries type=19 only if type=10 is inconclusive.");
+  console.log("Target IDs are queried only after one lookup type returns every live control ID.");
   console.log("No player credentials, archive credentials, database writes, cooldown changes, or download-count increments are used.");
 
   let recent;
@@ -220,80 +243,103 @@ async function main() {
     console.log("RESULT " + JSON.stringify(networkErrorResult("recent-catalogue-control", error)));
     console.log("RESULT " + JSON.stringify({
       step: "target-checks",
-      diagnosis: "skipped-because-no-live-type-10-control-could-be-established"
+      diagnosis: "skipped-because-no-live-control-ids-could-be-established"
     }));
     return;
   }
 
-  if (recent.diagnosis !== "recent-control-id-found") {
-    console.log("RESULT " + JSON.stringify({
-      step: "type-10-control",
-      diagnosis: "skipped-because-recent-catalogue-did-not-provide-a-valid-control"
-    }));
+  if (recent.diagnosis !== "recent-control-ids-found") {
     console.log("RESULT " + JSON.stringify({
       step: "target-checks",
-      diagnosis: "skipped-because-no-live-type-10-control-could-be-established"
+      diagnosis: "skipped-because-recent-catalogue-did-not-provide-three-control-ids"
     }));
     return;
   }
 
-  const controlId = recent.controlLevelId;
-  await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
+  const controlIds = recent.controlLevelIds;
+  await delay();
 
-  let control;
-  try {
-    control = await probeType10(controlId, "control");
-    console.log("RESULT " + JSON.stringify({ step: "type-10-control", ...control }));
-  } catch (error) {
-    console.log("RESULT " + JSON.stringify(networkErrorResult("type-10-control", error, controlId)));
-    console.log("RESULT " + JSON.stringify({
-      step: "target-checks",
-      diagnosis: "skipped-because-live-type-10-control-failed"
-    }));
-    return;
-  }
+  let workingType = null;
+  for (const type of [10, 19]) {
+    if (type === 19) {
+      console.log("INFO type=10 did not verify all controls; testing documented type=19 alternative.");
+      await delay();
+    }
 
-  if (control.diagnosis !== "requested-id-found") {
-    console.log("RESULT " + JSON.stringify({
-      step: "target-checks",
-      diagnosis: "skipped-because-live-type-10-control-failed",
-      controlDiagnosis: control.diagnosis
-    }));
-    return;
-  }
-
-  const targets = targetIds.filter((id) => id !== controlId);
-  if (!targets.length) {
-    console.log("RESULT " + JSON.stringify({
-      step: "target-checks",
-      diagnosis: "no-distinct-target-ids-supplied"
-    }));
-    return;
-  }
-
-  for (let index = 0; index < targets.length; index += 1) {
-    const id = targets[index];
-    await new Promise((resolve) => setTimeout(resolve, REQUEST_DELAY_MS));
+    let result;
     try {
-      const result = await probeType10(id, "target");
-      console.log("RESULT " + JSON.stringify({ step: "target-lookup", ...result }));
-      if (isHardStop(result.diagnosis)) {
-        console.log("RESULT " + JSON.stringify({
-          step: "remaining-target-checks",
-          diagnosis: "stopped-after-endpoint-or-response-error",
-          remaining: targets.length - index - 1
-        }));
-        return;
-      }
+      result = await probeIdList(controlIds, type, "control");
+      console.log("RESULT " + JSON.stringify({ step: type === 10 ? "type-10-batch-control" : "type-19-batch-control", ...result }));
     } catch (error) {
-      console.log("RESULT " + JSON.stringify(networkErrorResult("target-lookup", error, id)));
+      console.log("RESULT " + JSON.stringify(networkErrorResult(type === 10 ? "type-10-batch-control" : "type-19-batch-control", error, controlIds)));
+      return;
+    }
+
+    if (isHardStop(result.diagnosis)) {
       console.log("RESULT " + JSON.stringify({
-        step: "remaining-target-checks",
-        diagnosis: "stopped-after-network-or-runtime-error",
-        remaining: targets.length - index - 1
+        step: "target-checks",
+        diagnosis: "skipped-after-endpoint-or-response-error",
+        failedLookupType: type
       }));
       return;
     }
+
+    if (result.diagnosis === "all-requested-ids-found") {
+      workingType = type;
+      break;
+    }
+  }
+
+  if (!workingType) {
+    console.log("RESULT " + JSON.stringify({
+      step: "target-checks",
+      diagnosis: "skipped-because-neither-type-10-nor-type-19-verified-all-live-controls"
+    }));
+    return;
+  }
+
+  const targets = targetIds.filter((id) => !controlIds.includes(id));
+  if (!targets.length) {
+    console.log("RESULT " + JSON.stringify({
+      step: "target-checks",
+      diagnosis: "no-distinct-target-ids-supplied",
+      verifiedLookupType: workingType
+    }));
+    return;
+  }
+
+  const combinedIds = [...controlIds, ...targets];
+  await delay();
+  try {
+    const result = await probeIdList(combinedIds, workingType, "control-plus-targets");
+    console.log("RESULT " + JSON.stringify({
+      step: "target-batch-lookup",
+      ...result,
+      verifiedControlLevelIds: controlIds,
+      targetLevelIds: targets,
+      foundTargetIds: targets.filter((id) => result.foundIds?.includes(id)),
+      notReturnedTargetIds: targets.filter((id) => result.missingIds?.includes(id)),
+      controlIdsStillFound: controlIds.every((id) => result.foundIds?.includes(id))
+    }));
+    if (!controlIds.every((id) => result.foundIds?.includes(id))) {
+      console.log("RESULT " + JSON.stringify({
+        step: "target-interpretation",
+        diagnosis: "inconclusive-because-control-ids-were-not-all-returned-with-targets"
+      }));
+      return;
+    }
+    console.log("RESULT " + JSON.stringify({
+      step: "target-interpretation",
+      diagnosis: "valid-batch-response-controls-confirmed",
+      verifiedLookupType: workingType,
+      note: "A target listed in notReturnedTargetIds was omitted from a valid response; this is not proof of deletion."
+    }));
+  } catch (error) {
+    console.log("RESULT " + JSON.stringify(networkErrorResult("target-batch-lookup", error, combinedIds)));
+    console.log("RESULT " + JSON.stringify({
+      step: "target-interpretation",
+      diagnosis: "inconclusive-because-target-batch-request-failed"
+    }));
   }
 }
 
