@@ -531,12 +531,18 @@ async function savePlayableLevel(token, item, parsed) {
   });
 }
 
-async function downloadLevel(id) {
-  const body = new URLSearchParams({
+function buildDownloadBody(id) {
+  return new URLSearchParams({
     levelID: id,
     secret: COMMON_SECRET,
+    gameVersion: "22",
     binaryVersion: "51",
+    dvs: "3", // Windows; matches the verified local client request.
   });
+}
+
+async function downloadLevel(id) {
+  const body = buildDownloadBody(id);
   const response = await fetch(BOOMLINGS_URL, {
     method: "POST",
     headers: {
@@ -553,6 +559,12 @@ async function downloadLevel(id) {
 
 function selfTest() {
   const id = "128";
+  const downloadBody = buildDownloadBody(id);
+  if (downloadBody.get("levelID") !== id || downloadBody.get("gameVersion") !== "22" ||
+      downloadBody.get("binaryVersion") !== "51" || downloadBody.get("dvs") !== "3" ||
+      downloadBody.has("inc") || downloadBody.has("accountID") || downloadBody.has("gjp2")) {
+    throw new Error("Self-test failed: verified full-client download request fields or safety boundaries.");
+  }
   const raw = "1,1,2,2;3,3,4,4;5,5,6,6;7,7,8,8;";
   const encoded = gzipSync(Buffer.from(raw, "utf8")).toString("base64url");
   const hash1 = hash1ForEncodedLevel(encoded);
