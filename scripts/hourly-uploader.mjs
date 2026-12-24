@@ -157,6 +157,11 @@ try{
  // Do not repeatedly hit Boomlings while its API is returning HTTP 403. Only
  // process rows that already contain full level data from an approved import.
  const selected=pending.filter(x=>isForced||!x.last_checked_at||Number(x.last_checked_at)<=cutoff).sort((a,b)=>Number(a.last_checked_at||0)-Number(b.last_checked_at||0)||Number(b.likes||0)-Number(a.likes||0)||Number(a.submitted_at||0)-Number(b.submitted_at||0)||String(a.level_id).localeCompare(String(b.level_id))).slice(0,MAX_LEVELS_PER_RUN);
+ // Log the complete selected ID set before checking Archive.org availability.
+ console.log("UPLOADER_BATCH_SELECTED "+JSON.stringify({
+  selectedCount:selected.length,
+  levelIds:selected.map(row=>String(row.level_id))
+ }));
  if(!selected.length){await finish("empty");console.log("No eligible pending level with imported full data is waiting.");process.exit(0)}
  const limitUrl=new URL("https://s3.us.archive.org/");limitUrl.searchParams.set("check_limit","1");limitUrl.searchParams.set("accesskey",access);limitUrl.searchParams.set("bucket","gd-level-archive-"+selected[0].level_id);
  const lr=await fetch(limitUrl,{headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)});
@@ -179,6 +184,11 @@ try{
  if(!limitCheckVerified||(rationingValue!==null&&rationingValue>0)){
   const pauseReason=limitReason||"rationing_engaged";
   await finish("paused:archive-org-limit:"+pauseReason);
+  console.log("UPLOADER_BATCH_PAUSED "+JSON.stringify({
+   reason:"archive-org-limit",
+   detail:pauseReason,
+   selectedCount:selected.length
+  }));
   console.log("Internet Archive is not accepting this upload batch ("+pauseReason+"); no upload attempted.");
   process.exit(0);
  }
