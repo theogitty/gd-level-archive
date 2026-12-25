@@ -1,0 +1,25 @@
+name: GDLA home worker checks
+on:
+  pull_request:
+    paths:
+      - "home-worker/**"
+      - ".github/workflows/home-worker-checks.yml"
+  push:
+    branches: [main]
+    paths:
+      - "home-worker/**"
+      - ".github/workflows/home-worker-checks.yml"
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: |
+          node --check home-worker/gdla-home-worker.mjs
+          node --check home-worker/tests.mjs
+      - name: Run home worker unit tests
+        run: node home-worker/tests.mjs
