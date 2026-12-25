@@ -4,12 +4,14 @@ on:
     branches: [main]
     paths:
       - "scripts/**"
+      - "home-worker/**"
       - "index.html"
       - ".github/workflows/archive-static-checks.yml"
   pull_request:
     branches: [main]
     paths:
       - "scripts/**"
+      - "home-worker/**"
       - "index.html"
       - ".github/workflows/archive-static-checks.yml"
   workflow_dispatch:
@@ -75,3 +77,8 @@ jobs:
         run: node scripts/check-html.mjs
       - name: Test archive counter and server process tracking
         run: node scripts/test-server-status-tracking.mjs
+      - name: Check and test Windows home worker
+        run: |
+          node --check home-worker/gdla-home-worker.mjs
+          node --check home-worker/tests.mjs
+          node home-worker/tests.mjs
