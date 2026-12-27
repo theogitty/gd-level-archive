@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       run_upload:
-        description: "Run the Newgrounds song uploader now (requires NEWGROUNDS_ARCHIVE_ENABLED=true)"
+        description: "Run the Newgrounds song uploader now"
         required: true
         default: false
         type: boolean
@@ -35,7 +35,7 @@ jobs:
           node scripts/test-newgrounds-song-utils.mjs
           node --check scripts/newgrounds-song-uploader.mjs
   upload:
-    if: vars.NEWGROUNDS_ARCHIVE_ENABLED == 'true' && (github.event_name == 'schedule' || github.event.inputs.run_upload == 'true')
+    if: github.event_name == 'schedule' || github.event.inputs.run_upload == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
