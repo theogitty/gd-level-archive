@@ -1,6 +1,7 @@
 // Separate, bounded Internet Archive uploader for Geometry Dash Newgrounds custom songs.
 import { createHash } from "node:crypto";
 import {
+  decideArchiveLimit,
   mayRedistributeNewgroundsAudio,
   parseNewgroundsReuploadAllowlist,
   parseNewgroundsSongPage,
@@ -115,6 +116,7 @@ async function uploadArchiveObject(identifier, filename, content, contentType, m
     "x-archive-meta-subject": "Geometry Dash; Newgrounds; Newgrounds audio; " + (metadata.artist || "Unknown artist"),
     "x-archive-meta-gdla-song-id": metadata.songId,
     "x-archive-meta-gdla-song-license": metadata.licenseCode || "permission-not-recorded",
+    "x-archive-meta-gdla-song-permission-basis": metadata.permissionBasis || "not-recorded",
     ...(metadata.licenseUrl ? { "x-archive-meta-licenseurl": metadata.licenseUrl } : {})
   };
   let target = "https://s3.us.archive.org/" + encodeURIComponent(identifier) + "/" + encodeURIComponent(filename);
@@ -327,6 +329,11 @@ async function processSong(songRow, levelLinks) {
   if (!/<(?:!doctype\s+html|html)\b/i.test(html)) throw new Error("Newgrounds did not return a recognizable HTML song page.");
   page = parseNewgroundsSongPage(html, songId);
   const permitted = mayRedistributeNewgroundsAudio(page, allowlist);
+  const permissionBasis = page.licenseAllowsRedistribution
+    ? "creative-commons"
+    : allowlist.has(songId) && page.hasOfficialDownload
+      ? "owner-allowlist"
+      : "none";
   let audio = null;
   let audioFilename = null;
   let audioSha256 = null;
@@ -351,7 +358,7 @@ async function processSong(songRow, levelLinks) {
     artist: page.artist || songRow.artist || "",
     source_url: sourceUrl,
     official_download_available: page.hasOfficialDownload,
-    license: { code: page.licenseCode || null, url: page.licenseUrl || null, automatic_redistribution_allowed: page.licenseAllowsRedistribution },
+    license: { code: page.licenseCode || null, url: page.licenseUrl || null, automatic_redistribution_allowed: page.licenseAllowsRedistribution, permission_basis: permissionBasis },
     audio_mirrored: Boolean(audio),
     audio_filename: audioFilename,
     permission_note: permissionReason || null,
@@ -374,6 +381,7 @@ async function processSong(songRow, levelLinks) {
     sourceUrl,
     licenseCode: page.licenseCode,
     licenseUrl: page.licenseUrl,
+    permissionBasis,
     description: archiveDescription,
     audioArchived: Boolean(audio)
   };
@@ -423,19 +431,36 @@ async function checkArchiveLimit(songId) {
   const text = await response.text();
   let payload;
   try { payload = text ? JSON.parse(text) : null; } catch { payload = null; }
-  const overLimit = payload && Object.hasOwn(payload, "over_limit") ? Number(payload.over_limit) : null;
-  const rationing = payload?.detail?.rationing_engaged === undefined ? null : Number(payload.detail.rationing_engaged);
-  const verified = response.ok && overLimit === 0 && (rationing === null || rationing === 0);
-  if (!verified) throw new Error("Internet Archive upload limit check is not clear (HTTP " + response.status + ", over_limit=" + overLimit + ", rationing=" + rationing + "); no Newgrounds upload attempted.");
+  const decision = decideArchiveLimit({
+    httpOk: response.ok,
+    overLimit: payload && Object.hasOwn(payload, "over_limit") ? payload.over_limit : null,
+    rationingEngaged: payload?.detail?.rationing_engaged ?? null
+  });
+  console.log("INTERNET_ARCHIVE_LIMIT_CHECK " + JSON.stringify({
+    httpStatus: response.status,
+    overLimit: payload?.over_limit ?? null,
+    rationingEngaged: payload?.detail?.rationing_engaged ?? null,
+    verified: decision.verified,
+    allowed: decision.allowed,
+    reason: decision.reason
+  }));
+  return decision;
 }
-
 async function main() {
   const songs = await loadPendingSongs();
   if (!songs.length) {
     console.log("No eligible Newgrounds songs are waiting.");
     return;
   }
-  await checkArchiveLimit(songs[0].song_id);
+  const limitDecision = await checkArchiveLimit(songs[0].song_id);
+  if (!limitDecision.allowed) {
+    console.log("NEWGROUNDS_BATCH_PAUSED " + JSON.stringify({
+      reason: "archive-org-limit",
+      detail: limitDecision.reason,
+      selectedCount: songs.length
+    }));
+    return;
+  }
   const songIds = songs.map((row) => String(row.song_id));
   const links = await loadSongLevelLinks(songIds);
   let archived = 0;
