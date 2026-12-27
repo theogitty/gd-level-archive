@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  decideArchiveLimit,
   mayRedistributeNewgroundsAudio,
   parseNewgroundsReuploadAllowlist,
   parseNewgroundsSongPage,
@@ -48,5 +49,20 @@ const allowlist = parseNewgroundsReuploadAllowlist("123456, 7654321, invalid, 0,
 assert.deepEqual([...allowlist].sort(), ["123456", "7654321"]);
 assert.equal(safeNewgroundsFilename("Tést / Track", "123456", "mp3"), "Test-Track-123456.mp3");
 assert.throws(() => parseNewgroundsSongPage("<title>bad</title>", "../123"), /Invalid Newgrounds song ID/);
+
+
+assert.deepEqual(decideArchiveLimit({ httpOk: true, overLimit: 0, rationingEngaged: 0 }), {
+  verified: true, allowed: true, reason: null
+});
+assert.deepEqual(decideArchiveLimit({ httpOk: true, overLimit: 0, rationingEngaged: 1 }), {
+  verified: true, allowed: false, reason: "rationing-engaged"
+});
+assert.deepEqual(decideArchiveLimit({ httpOk: true, overLimit: 1, rationingEngaged: 0 }), {
+  verified: false, allowed: false, reason: "over-limit"
+});
+assert.deepEqual(decideArchiveLimit({ httpOk: false, overLimit: 0, rationingEngaged: 0 }), {
+  verified: false, allowed: false, reason: "http-error"
+});
+assert.equal(decideArchiveLimit({ httpOk: true, overLimit: null }).allowed, false);
 
 console.log("Newgrounds song parser and redistribution gate tests passed.");
