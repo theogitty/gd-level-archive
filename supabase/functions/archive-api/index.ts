@@ -377,7 +377,7 @@ Deno.serve(async(req)=>{
      const commenters=[...byIdentity.values()];
      return reply({ok:true,levelID:id,page,commenters,returned:raw.length,hasMore:raw.length>=20,source:"GDBrowser"});
    }catch(fallbackError){
-    throw Error("Boomlings comment lookup failed ("+String(primaryError?.message||primaryError)+"); GDBrowser fallback failed ("+String(fallbackError?.message||fallbackError)+").");
+    throw Error("Boomlings comment lookup failed ("+String(primaryError?.message||primaryError)+"); GDBrowser fallback failed ("+String((fallbackError as any)?.message||fallbackError)+").");
    }
   }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String((e as any)?.message||e).slice(0,240)},502)}
  }
