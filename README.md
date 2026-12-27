@@ -153,3 +153,15 @@ The public metadata snapshots are used for read-only coverage analysis. The asso
 5. The deployment workflows run on matching pushes or can be started manually from the Actions tab.
 
 This repository is not yet a production cutover. Do not disable Cloudflare until all deployment and end-to-end checks pass.
+
+## Newgrounds song archiving
+
+The catalogue worker now distinguishes the official Geometry Dash song field from the Newgrounds custom-song field: server field `12` is the official song ID, while field `35` is the custom Newgrounds song ID. Newgrounds IDs are queued separately and linked to their Geometry Dash level IDs. The level uploader keeps the same `.gdlvl` flow; the song uploader writes a separate Internet Archive item named `gd-newgrounds-song-{id}`.
+
+Before enabling the new song worker, apply `supabase/migrations/20261227000000_gdla_newgrounds_songs.sql` in the Supabase SQL Editor. This creates the song queue, level-to-song links, and the backfill function used to preserve custom-song IDs on already-pending levels. Then create the GitHub Actions repository variable `NEWGROUNDS_ARCHIVE_ENABLED=true`. The song workflow remains in checks-only mode until that variable is enabled, so applying the migration is an explicit prerequisite.
+
+The worker reads the public Newgrounds audio page and follows only its visible official “Download this song” link. It mirrors audio only when the page presents a supported Creative Commons redistribution licence (CC0, CC BY, CC BY-SA or CC BY-ND) or when the song ID is explicitly present in the optional repository variable `NEWGROUNDS_REUPLOAD_ALLOWLIST`. Add IDs there only when you have obtained the rights-holder's permission to mirror them. A public download button alone is not treated as redistribution permission. Tracks without recorded permission still receive a searchable metadata-only Internet Archive item with a link to the original Newgrounds page; their audio bytes are not copied.
+
+The website search has separate **Levels** and **Newgrounds songs** modes. Both modes query the same `@gd_level_archive_` Internet Archive uploader profile; selecting a type only filters the corresponding item identifiers. Song results link to the original Newgrounds page and the archive record. The scheduled song uploader uses the existing Supabase and Internet Archive Actions secrets, and it shares an upload concurrency group with the level uploader to avoid competing archive uploads.
+
+CI includes offline tests for Newgrounds page parsing, official download-link detection, redistribution permission checks, filename sanitization, and the corrected Geometry Dash song-field mapping. Automatic level acquisition still depends on the public Boomlings service; upstream HTTP 403 / Cloudflare responses cannot be fixed by retrying or bypassing access controls. Such failures remain recorded for later retry rather than being marked as successfully archived.
