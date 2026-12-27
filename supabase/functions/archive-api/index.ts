@@ -878,7 +878,9 @@ Deno.serve(async(req)=>{
     saved=data?.length||0;
    }
    let songsQueued=0,songLinksQueued=0,songQueueWarning:string|null=null;
-   try{const songQueue=await enqueueNewgroundsSongs(normalized);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
+   const persistedSongIds=new Set([...existing,...batch.map(x=>x.level_id)]);
+   const songCandidates=normalized.filter(x=>persistedSongIds.has(x.level_id));
+   try{const songQueue=await enqueueNewgroundsSongs(songCandidates);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
    catch(error){songQueueWarning=String(error?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
    return reply({
     ok:true,
@@ -1099,7 +1101,9 @@ Deno.serve(async(req)=>{
    const available=Math.max(0,10000-(count||0)),batch=fresh.slice(0,available),deferred=fresh.length-batch.length;
    let saved=0;if(batch.length){const {data,error}=await db.from("levels").upsert(batch,{onConflict:"level_id",ignoreDuplicates:true}).select("level_id");if(error)throw error;saved=data?.length||0}
    let songsQueued=0,songLinksQueued=0,songQueueWarning:string|null=null;
-   try{const songQueue=await enqueueNewgroundsSongs(normalized);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
+   const persistedSongIds=new Set([...existing,...batch.map(x=>x.level_id)]);
+   const songCandidates=normalized.filter(x=>persistedSongIds.has(x.level_id));
+   try{const songQueue=await enqueueNewgroundsSongs(songCandidates);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
    catch(error){songQueueWarning=String(error?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
    return reply({saved,duplicates:normalized.length-fresh.length,deferred,songsQueued,songLinksQueued,songQueueWarning,message:"Added "+saved+" new level(s); skipped "+(normalized.length-fresh.length)+" already known; deferred "+deferred+" because the queue is full."});
   }
