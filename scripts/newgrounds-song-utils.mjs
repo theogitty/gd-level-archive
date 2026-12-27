@@ -114,3 +114,25 @@ export function safeNewgroundsFilename(title, songId, extension = "mp3") {
   const safeExtension = String(extension || "mp3").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "mp3";
   return safeTitle + "-" + String(songId) + "." + safeExtension;
 }
+
+
+export function decideArchiveLimit(input = {}) {
+  const overLimit = input.overLimit == null || input.overLimit === ""
+    ? null
+    : Number(input.overLimit);
+  const rationingEngaged = input.rationingEngaged == null || input.rationingEngaged === ""
+    ? null
+    : Number(input.rationingEngaged);
+  const hasValidOverLimit = overLimit !== null && Number.isFinite(overLimit);
+  const verified = input.httpOk === true && hasValidOverLimit && overLimit === 0;
+  let reason = null;
+  if (input.httpOk !== true) reason = "http-error";
+  else if (!hasValidOverLimit) reason = "invalid-limit-response";
+  else if (overLimit !== 0) reason = "over-limit";
+  else if (rationingEngaged !== null && (!Number.isFinite(rationingEngaged) || rationingEngaged > 0)) reason = "rationing-engaged";
+  return {
+    verified,
+    allowed: verified && reason === null,
+    reason
+  };
+}
