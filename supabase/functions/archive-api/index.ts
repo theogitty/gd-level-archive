@@ -80,6 +80,33 @@ async function normalizeInput(v:string){
  const d=await gdb("/level/"+encodeURIComponent(id));
  return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
 }
+async function enqueueNewgroundsSongs(levelRows:any[]){
+ const songs=new Map<string,{song_id:string,status:string,source_url:string,created_at:number,updated_at:number}>();
+ const links:any[]=[];
+ const now=Date.now();
+ for(const row of levelRows||[]){
+  const id=String(row?.level_id||row?.id||"").trim();
+  if(!/^[0-9]{1,12}$/.test(id))continue;
+  const meta=row?.metadata_json&&typeof row.metadata_json==="object"?row.metadata_json:{};
+  const rawSongId=String(meta.customSong&&String(meta.customSong)!=="0"?meta.customSong:meta.serverFields?.["35"]??row?.customSong??"0").trim();
+  if(!/^[0-9]{1,12}$/.test(rawSongId)||Number(rawSongId)<=0)continue;
+  const songId=String(Number(rawSongId));
+  songs.set(songId,{song_id:songId,status:"pending",source_url:"https://www.newgrounds.com/audio/listen/"+songId,created_at:now,updated_at:now});
+  links.push({level_id:id,song_id:songId,created_at:now});
+ }
+ if(!songs.size)return {queued:0,linked:0};
+ const songRows=[...songs.values()];
+ const {error:songError}=await db.from("newgrounds_songs").upsert(songRows,{onConflict:"song_id",ignoreDuplicates:true});
+ if(songError)throw songError;
+ const uniqueLinks=[...new Map(links.map(x=>[x.level_id+":"+x.song_id,x])).values()];
+ for(let offset=0;offset<uniqueLinks.length;offset+=500){
+  const {error:linkError}=await db.from("level_newgrounds_songs").upsert(uniqueLinks.slice(offset,offset+500),{onConflict:"level_id,song_id",ignoreDuplicates:true});
+  if(linkError)throw linkError;
+ }
+ const {error:metadataError}=await db.rpc("gdla_merge_custom_song_ids",{p_links:uniqueLinks});
+ if(metadataError)throw metadataError;
+ return {queued:songRows.length,linked:uniqueLinks.length};
+}
 let archiveLevelCountCache:{count:number;checkedAt:number}|null=null;
 async function getArchivedLevelCount(){
  const now=Date.now();
@@ -166,7 +193,7 @@ Deno.serve(async(req)=>{
     latestVersion:versions.length?versions[versions.length-1].version:null,
     versions
    });
-  }catch(e){console.error("archive level detail",e);return reply({ok:false,error:"Could not load this level's Internet Archive versions: "+String(e?.message||e).slice(0,200)},502)}
+  }catch(e){console.error("archive level detail",e);return reply({ok:false,error:"Could not load this level's Internet Archive versions: "+String((e as any)?.message||e).slice(0,200)},502)}
  }
 
  if(req.method==="GET"&&path.endsWith("/archive/search")){
@@ -174,51 +201,65 @@ Deno.serve(async(req)=>{
    if(!await publicRateAllowed(req))return reply({error:"Search rate limit reached. Wait a minute and try again."},429);
    const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,120);
    if(rawQuery.length<2)return reply({error:"Enter at least two characters to search the Internet Archive profile."},400);
+   const searchType=url.searchParams.get("type")==="songs"?"songs":"levels";
    const page=Math.min(400,Math.max(1,Number(url.searchParams.get("page")||1)||1));
+   const prefix=searchType==="songs"?"gd-newgrounds-song-":"gd-level-archive-";
 
-   // Numeric ID searches use the authoritative item metadata endpoint instead
-   // of the eventually-consistent Advanced Search index.
+   // Numeric ID searches read the exact Internet Archive item, avoiding
+   // Advanced Search's eventual consistency while keeping the same uploader profile.
    if(/^[0-9]{1,12}$/.test(rawQuery)){
-    const identifier="gd-level-archive-"+rawQuery;
+    const identifier=prefix+rawQuery;
     const response=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{
      headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
     });
-    if(response.status===404)return reply({ok:true,total:0,page,items:[]});
+    if(response.status===404)return reply({ok:true,type:searchType,total:0,page,items:[]});
     if(!response.ok)throw Error("Internet Archive item lookup returned HTTP "+response.status+".");
     const item=await response.json();
     if(item?.is_dark===true||Number(item?.is_dark)===1)throw Error("The matching Internet Archive item is dark or restricted.");
     const files=Array.isArray(item?.files)?item.files:[];
-    const hasLevelFile=files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i").test(f.name));
-    if(!hasLevelFile)return reply({ok:true,total:0,page,items:[]});
-    return reply({ok:true,total:1,page,items:[{
+    const hasExpectedFile=searchType==="songs"
+     ?files.some((f:any)=>typeof f?.name==="string"&&(f.name==="song-metadata.json"||/\.(?:mp3|ogg|wav|flac|aac|m4a|opus)$/i.test(f.name)))
+     :files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i").test(f.name));
+    if(!hasExpectedFile)return reply({ok:true,type:searchType,total:0,page,items:[]});
+    return reply({ok:true,type:searchType,total:1,page,items:[{
      identifier,title:String(item.metadata?.title||identifier),description:String(item.metadata?.description||""),
      creator:String(item.metadata?.creator||""),date:String(item.metadata?.date||""),
-     downloads:Number(item.metadata?.downloads||0),url:"https://archive.org/details/"+encodeURIComponent(identifier)
+     downloads:Number(item.metadata?.downloads||0),
+     songId:searchType==="songs"?rawQuery:null,
+     sourceUrl:searchType==="songs"?"https://www.newgrounds.com/audio/listen/"+rawQuery:"",
+     url:"https://archive.org/details/"+encodeURIComponent(identifier)
     }]});
    }
 
-   // Quote the user's input and escape Lucene/Solr operators so names containing
-   // punctuation cannot break the Advanced Search query.
+   // Escape Lucene/Solr operators so free-text names cannot alter the query.
    const queryEscapes=new Set(Array.from('+-!(){}[]^"~*?:/\\\\'));
    const escaped=[...rawQuery].map((character)=>queryEscapes.has(character)?"\\"+character:character).join("");
    const phrase='"'+escaped+'"';
-   const query='_uploader_useritem:@gd_level_archive_ AND identifier:gd-level-archive-* AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
+   const query='_uploader_useritem:@gd_level_archive_ AND identifier:'+prefix+'* AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
    const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
-   for(const field of ["identifier","title","description","creator","date","downloads"])params.append("fl[]",field);
+   for(const field of ["identifier","title","description","creator","date","downloads","source"])params.append("fl[]",field);
    const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{
     headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
    });
    if(!response.ok)throw Error("Internet Archive search returned HTTP "+response.status+".");
    const result=await response.json();
    const docs=Array.isArray(result?.response?.docs)?result.response.docs:[];
-   const items=docs.filter((item:any)=>/^gd-level-archive-[0-9]{1,12}$/.test(String(item.identifier||""))).map((item:any)=>({
-    identifier:String(item.identifier||""),title:String(item.title||item.identifier||"Untitled level"),
-    description:String(item.description||""),creator:String(item.creator||""),date:String(item.date||""),
-    downloads:Number(item.downloads||0),
-    url:"https://archive.org/details/"+encodeURIComponent(String(item.identifier||""))
-   }));
-   return reply({ok:true,total:Number(result?.response?.numFound||0),page,items});
-  }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String(e?.message||e).slice(0,200)},502)}
+   const expectedPrefix=searchType==="songs"?"gd-newgrounds-song-":"gd-level-archive-";
+   const expectedPattern=searchType==="songs"?/^gd-newgrounds-song-[0-9]{1,12}$/:/^gd-level-archive-[0-9]{1,12}$/;
+   const items=docs.filter((item:any)=>expectedPattern.test(String(item.identifier||""))).map((item:any)=>{
+    const identifier=String(item.identifier||"");
+    const songId=searchType==="songs"?identifier.slice(expectedPrefix.length):"";
+    return {
+     identifier,title:String(item.title||identifier|| (searchType==="songs"?"Untitled Newgrounds song":"Untitled level")),
+     description:String(item.description||""),creator:String(item.creator||""),date:String(item.date||""),
+     downloads:Number(item.downloads||0),
+     songId:songId||null,
+     sourceUrl:searchType==="songs"?(String(item.source||"").startsWith("https://www.newgrounds.com/audio/listen/")?String(item.source):"https://www.newgrounds.com/audio/listen/"+songId):"",
+     url:"https://archive.org/details/"+encodeURIComponent(identifier)
+    };
+   });
+   return reply({ok:true,type:searchType,total:Number(result?.response?.numFound||0),page,items});
+  }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String((e as any)?.message||e).slice(0,200)},502)}
  }
 
  if(req.method==="GET"&&path.endsWith("/jobs/latest")){
@@ -226,21 +267,24 @@ Deno.serve(async(req)=>{
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
    const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
    const requesterId=normalizeRequesterId(url.searchParams.get("requesterId"));
-   const latestQuery=()=>db.from("branch_scan_jobs")
-    .select("id,job_type,status,progress_json,error,created_at,updated_at,started_at,finished_at")
-    .order("created_at",{ascending:false}).limit(1).maybeSingle();
-   let result=requesterId
-    ?await latestQuery().contains("state_json",{requesterId})
-    :await latestQuery().contains("state_json",{requesterHash});
+   const latestQuery=(byRequesterId:boolean)=> {
+    const query=db.from("branch_scan_jobs")
+     .select("id,job_type,status,progress_json,error,created_at,updated_at,started_at,finished_at");
+    const filtered=byRequesterId
+     ?query.contains("state_json",{requesterId})
+     :query.contains("state_json",{requesterHash});
+    return filtered.order("created_at",{ascending:false}).limit(1).maybeSingle();
+   };
+   let result=await latestQuery(Boolean(requesterId));
    // Preserve visibility of jobs created before browser IDs were introduced.
-   if(!result.error&&!result.data&&requesterId)result=await latestQuery().contains("state_json",{requesterHash});
+   if(!result.error&&!result.data&&requesterId)result=await latestQuery(false);
    if(result.error)throw result.error;
    if(!result.data)return reply({ok:true,job:null});
    return reply({ok:true,job:{
     id:result.data.id,type:result.data.job_type,status:result.data.status,progress:result.data.progress_json||{},error:result.data.error||null,
     createdAt:result.data.created_at,updatedAt:result.data.updated_at,startedAt:result.data.started_at,finishedAt:result.data.finished_at
    }});
-  }catch(e){console.error("latest server job",e);return reply({ok:false,error:"Could not load the latest server process: "+String(e?.message||e).slice(0,200)},503)}
+  }catch(e){console.error("latest server job",e);return reply({ok:false,error:"Could not load the latest server process: "+String((e as any)?.message||e).slice(0,200)},503)}
  }
 
  if(req.method==="GET"&&path.endsWith("/branch/jobs")){
@@ -256,7 +300,7 @@ Deno.serve(async(req)=>{
     id:data.id,status:data.status,progress:data.progress_json||{},error:data.error||null,
     createdAt:data.created_at,updatedAt:data.updated_at,startedAt:data.started_at,finishedAt:data.finished_at
    }});
-  }catch(e){console.error("branch job status",e);return reply({ok:false,error:"Could not read branch scan status: "+String(e?.message||e).slice(0,180)},503)}
+  }catch(e){console.error("branch job status",e);return reply({ok:false,error:"Could not read branch scan status: "+String((e as any)?.message||e).slice(0,180)},503)}
  }
 
 
@@ -273,7 +317,7 @@ Deno.serve(async(req)=>{
     id:data.id,status:data.status,progress:data.progress_json||{},error:data.error||null,
     createdAt:data.created_at,updatedAt:data.updated_at,startedAt:data.started_at,finishedAt:data.finished_at
    }});
-  }catch(e){console.error("level submission job status",e);return reply({ok:false,error:"Could not read submission status: "+String(e?.message||e).slice(0,180)},503)}
+  }catch(e){console.error("level submission job status",e);return reply({ok:false,error:"Could not read submission status: "+String((e as any)?.message||e).slice(0,180)},503)}
  }
 
  if(req.method==="GET"&&path.endsWith("/branch/comments")){
@@ -335,9 +379,9 @@ Deno.serve(async(req)=>{
      const commenters=[...byIdentity.values()];
      return reply({ok:true,levelID:id,page,commenters,returned:raw.length,hasMore:raw.length>=20,source:"GDBrowser"});
    }catch(fallbackError){
-    throw Error("Boomlings comment lookup failed ("+String(primaryError?.message||primaryError)+"); GDBrowser fallback failed ("+String(fallbackError?.message||fallbackError)+").");
+    throw Error("Boomlings comment lookup failed ("+String(primaryError?.message||primaryError)+"); GDBrowser fallback failed ("+String((fallbackError as any)?.message||fallbackError)+").");
    }
-  }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,240)},502)}
+  }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String((e as any)?.message||e).slice(0,240)},502)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
@@ -454,7 +498,7 @@ Deno.serve(async(req)=>{
     cooldownBypassedForExplicitIds:uniqueRetryIds.length,
     sessionExcluded:excludeIds.length,targetedStatuses
    });
-  }catch(e){console.error("acquisition queue",e);return reply({ok:false,error:"Could not read the acquisition queue: "+String(e?.message||e).slice(0,220)},503)}
+  }catch(e){console.error("acquisition queue",e);return reply({ok:false,error:"Could not read the acquisition queue: "+String((e as any)?.message||e).slice(0,220)},503)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/manual-pending")){
   try{
@@ -515,7 +559,7 @@ Deno.serve(async(req)=>{
     };
    }).sort((a,b)=>a.submittedAt-b.submittedAt||a.id.localeCompare(b.id));
    return reply({ok:true,generatedAt:new Date(now).toISOString(),count:output.length,rows:output});
-  }catch(e){console.error("manual pending worksheet",e);return reply({ok:false,error:"Could not build the manual-pending worksheet: "+String(e?.message||e).slice(0,240)},503)}
+  }catch(e){console.error("manual pending worksheet",e);return reply({ok:false,error:"Could not build the manual-pending worksheet: "+String((e as any)?.message||e).slice(0,240)},503)}
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
 
@@ -558,7 +602,7 @@ Deno.serve(async(req)=>{
     }
     if(!assigned)break;
    }
-   const results=await Promise.all(workers.map(async(worker)=>{
+   const results:any[]=await Promise.all(workers.map(async(worker)=>{
     if(!worker.desired)return {...worker,triggered:false};
     try{
      const response=await fetch("https://api.github.com/repos/theogitty/gd-level-archive/actions/workflows/"+worker.workflow+"/dispatches",{
@@ -578,7 +622,7 @@ Deno.serve(async(req)=>{
      }
      return {...worker,triggered:true};
     }catch(error){
-     return {...worker,triggered:false,error:String(error?.message||error).slice(0,300)};
+     return {...worker,triggered:false,error:String((error as any)?.message||error).slice(0,300)};
     }
    }));
    const triggered=results.filter(item=>item.triggered);
@@ -605,7 +649,7 @@ Deno.serve(async(req)=>{
     queuedJobs:pending,
     message:responseMessage
    },failed.length?502:202);
-  }catch(e){console.error("manual server worker dispatch",e);return reply({ok:false,error:"Could not start the manual server run: "+String(e?.message||e).slice(0,260)},503)}
+  }catch(e){console.error("manual server worker dispatch",e);return reply({ok:false,error:"Could not start the manual server run: "+String((e as any)?.message||e).slice(0,260)},503)}
  }
 
  if(path.endsWith("/levels/jobs")){
@@ -667,7 +711,7 @@ Deno.serve(async(req)=>{
    }).select("id").single();
    if(error)throw error;
    return reply({ok:true,accepted:true,jobId:data.id,status:"queued",message:"Submission saved on the server. You can close this page; a hosted worker will continue processing it."},202);
-  }catch(e){console.error("level submission job create",e);return reply({ok:false,error:"Could not queue level submission: "+String(e?.message||e).slice(0,220)},503)}
+  }catch(e){console.error("level submission job create",e);return reply({ok:false,error:"Could not queue level submission: "+String((e as any)?.message||e).slice(0,220)},503)}
  }
 
  if(path.endsWith("/branch/jobs")){
@@ -728,7 +772,7 @@ Deno.serve(async(req)=>{
    }).select("id").single();
    if(error)throw error;
    return reply({ok:true,accepted:true,jobId:data.id,status:"queued",message:"Branch scan saved. It will continue on the hosted worker even after this page is closed."},202);
-  }catch(e){console.error("branch job create",e);return reply({ok:false,error:"Could not queue branch scan: "+String(e?.message||e).slice(0,220)},503)}
+  }catch(e){console.error("branch job create",e);return reply({ok:false,error:"Could not queue branch scan: "+String((e as any)?.message||e).slice(0,220)},503)}
  }
  if(path.endsWith("/force-upload")){
   if(req.method!=="POST")return reply({error:"Method not allowed."},405);
@@ -793,6 +837,7 @@ Deno.serve(async(req)=>{
      downloads:Math.max(0,Math.trunc(downloads)),
      version:Math.max(0,Math.trunc(Number(input.version)||0)),
      officialSong:Math.max(0,Math.trunc(Number(input.officialSong)||0)),
+     customSong:String(input.customSong??safeFields["35"]??"0").trim().slice(0,12),
      demon:Boolean(input.demon),
      demonType:Math.trunc(Number(input.demonDifficulty)||0),
      epicValue:Math.trunc(Number(input.epicValue)||0),
@@ -835,17 +880,23 @@ Deno.serve(async(req)=>{
     if(error)throw error;
     saved=data?.length||0;
    }
+   let songsQueued=0,songLinksQueued=0,songQueueWarning:string|null=null;
+   const persistedSongIds=new Set([...existing,...batch.map(x=>x.level_id)]);
+   const songCandidates=normalized.filter(x=>persistedSongIds.has(x.level_id));
+   try{const songQueue=await enqueueNewgroundsSongs(songCandidates);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
+   catch(error){songQueueWarning=String((error as any)?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
    return reply({
     ok:true,
     submitted:normalized.length,
     saved,
     duplicates:normalized.length-fresh.length,
+    songsQueued,songLinksQueued,songQueueWarning,
     deferred,
     queuePendingBefore:count||0,
     queueRemainingBefore:available,
     message:"Discovered catalogue records were added as metadata-only pending rows. Playable data still has to be acquired and verified."
    });
-  }catch(e){console.error("acquisition discover",e);return reply({ok:false,error:"Could not insert discovered catalogue records: "+String(e?.message||e).slice(0,220)},503)}
+  }catch(e){console.error("acquisition discover",e);return reply({ok:false,error:"Could not insert discovered catalogue records: "+String((e as any)?.message||e).slice(0,220)},503)}
  }
  if(req.method==="POST"&&path.endsWith("/levels/acquisition-result")){
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
@@ -919,7 +970,7 @@ Deno.serve(async(req)=>{
     return reply({error:"The queue row changed during import; no existing playable data was overwritten."},409);
    }
    return reply({ok:true,imported:true,id,decodedBytes:decoded.bytes.byteLength,source:"boomlings-official",message:"Verified playable data saved. The existing hourly uploader will handle archival."});
-  }catch(e){console.error("acquisition import",e);return reply({ok:false,error:"Playable level import failed: "+String(e?.message||e).slice(0,240)},422)}
+  }catch(e){console.error("acquisition import",e);return reply({ok:false,error:"Playable level import failed: "+String((e as any)?.message||e).slice(0,240)},422)}
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  try{
@@ -979,7 +1030,7 @@ Deno.serve(async(req)=>{
   if(path.endsWith("/archive/check")){
    if(!await publicRateAllowed(req))return reply({error:"Archive duplicate-check rate limit reached. Wait a minute and try again."},429);
    if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>100)return reply({error:"Supply between 1 and 100 level IDs for the Internet Archive check."},400);
-   const ids=[...new Set(body.ids.map((value:any)=>String(value)))];
+   const ids=[...new Set<string>(body.ids.map((value:any)=>String(value)))];
    if(ids.some((id:string)=>!/^[0-9]{1,12}$/.test(id)))return reply({error:"Invalid level ID."},400);
    const archived:string[]=[];
    const concurrency=8;
@@ -1026,7 +1077,7 @@ Deno.serve(async(req)=>{
   }
   if(path.endsWith("/levels/check")){
    if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>1000)return reply({error:"Supply between 1 and 1,000 level IDs."},400);
-   const ids=[...new Set(body.ids.map((x:any)=>String(x)))];if(ids.some((x:string)=>!/^[0-9]{1,12}$/.test(x)))return reply({error:"Invalid level ID."},400);
+   const ids=[...new Set<string>(body.ids.map((x:any)=>String(x)))];if(ids.some((x:string)=>!/^[0-9]{1,12}$/.test(x)))return reply({error:"Invalid level ID."},400);
    const known=new Set<string>(),pendingKnown=new Set<string>();
    for(let i=0;i<ids.length;i+=100){const {data,error}=await db.from("levels").select("level_id,status").in("level_id",ids.slice(i,i+100));if(error)throw error;for(const x of data||[]){const id=String(x.level_id);known.add(id);if(x.status==="pending")pendingKnown.add(id)}}
    const {count,error}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");if(error)throw error;
@@ -1052,8 +1103,13 @@ Deno.serve(async(req)=>{
    const {count,error:countErr}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");if(countErr)throw countErr;
    const available=Math.max(0,10000-(count||0)),batch=fresh.slice(0,available),deferred=fresh.length-batch.length;
    let saved=0;if(batch.length){const {data,error}=await db.from("levels").upsert(batch,{onConflict:"level_id",ignoreDuplicates:true}).select("level_id");if(error)throw error;saved=data?.length||0}
-   return reply({saved,duplicates:normalized.length-fresh.length,deferred,message:"Added "+saved+" new level(s); skipped "+(normalized.length-fresh.length)+" already known; deferred "+deferred+" because the queue is full."});
+   let songsQueued=0,songLinksQueued=0,songQueueWarning:string|null=null;
+   const persistedSongIds=new Set([...existing,...batch.map(x=>x.level_id)]);
+   const songCandidates=normalized.filter(x=>persistedSongIds.has(x.level_id));
+   try{const songQueue=await enqueueNewgroundsSongs(songCandidates);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
+   catch(error){songQueueWarning=String((error as any)?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
+   return reply({saved,duplicates:normalized.length-fresh.length,deferred,songsQueued,songLinksQueued,songQueueWarning,message:"Added "+saved+" new level(s); skipped "+(normalized.length-fresh.length)+" already known; deferred "+deferred+" because the queue is full."});
   }
   return reply({error:"Not found."},404);
- }catch(e){console.error("archive-api",e);return reply({error:String(e?.message||e).slice(0,350)},502)}
+ }catch(e){console.error("archive-api",e);return reply({error:String((e as any)?.message||e).slice(0,350)},502)}
 });

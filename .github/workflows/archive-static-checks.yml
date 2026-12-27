@@ -6,6 +6,8 @@ on:
       - "scripts/**"
       - "home-worker/**"
       - "index.html"
+      - "supabase/functions/**"
+      - "supabase/migrations/**"
       - ".github/workflows/archive-static-checks.yml"
   pull_request:
     branches: [main]
@@ -41,6 +43,11 @@ jobs:
           node --check scripts/probe-uploader-supabase-reads.mjs
       - name: Check archived-row cleanup syntax
         run: node --check scripts/purge-archived-levels.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase archive API
+        run: deno check --no-lock supabase/functions/archive-api/index.ts
       - name: Check embedded JavaScript in archive health workflow
         run: node scripts/check-archive-health-workflow.mjs
       - name: Check automatic acquisition workers without network requests
@@ -73,6 +80,11 @@ jobs:
         run: node scripts/test-archive-version-utils.mjs
       - name: Test synthetic .gdlvl serialization
         run: node scripts/test-gdlvl-format.mjs
+      - name: Check and test Newgrounds song archiving
+        run: |
+          node --check scripts/newgrounds-song-utils.mjs
+          node scripts/test-newgrounds-song-utils.mjs
+          node --check scripts/newgrounds-song-uploader.mjs
       - name: Check frontend JavaScript syntax
         run: node scripts/check-html.mjs
       - name: Test archive counter and server process tracking

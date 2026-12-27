@@ -13,6 +13,12 @@ assert.match(index, /scheduled workers still check the queues every five minutes
 assert.match(api, /normalizeRequesterId\(value:unknown\)/, "API should validate requester IDs");
 assert.match(api, /contains\("state_json",\{requesterId\}\)/, "latest-job lookup should prefer stable requester ID");
 assert.match(api, /contains\("state_json",\{requesterHash\}\)/, "API should retain legacy IP-hash lookup");
+const latestJobQueryStart = api.indexOf("const latestQuery=");
+const latestJobQueryEnd = api.indexOf("if(result.error)throw result.error;", latestJobQueryStart);
+assert.ok(latestJobQueryStart >= 0 && latestJobQueryEnd > latestJobQueryStart, "latest-job lookup query should be present");
+const latestJobQuery = api.slice(latestJobQueryStart, latestJobQueryEnd);
+assert.ok(latestJobQuery.indexOf('.contains("state_json",{requesterId})') < latestJobQuery.indexOf(".maybeSingle()"), "requester ID filter must run before maybeSingle");
+assert.ok(latestJobQuery.indexOf('.contains("state_json",{requesterHash})') < latestJobQuery.indexOf(".maybeSingle()"), "legacy requester hash filter must run before maybeSingle");
 assert.match(api, /_uploader_useritem:@gd_level_archive_ AND identifier:gd-level-archive-\*/, "archive total should query only this uploader's GDLA level items");
 assert.match(api, /archiveCountVerified:archived!==null/, "health should report whether the archive total was verified");
 

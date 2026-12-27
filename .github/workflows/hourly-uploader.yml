@@ -16,7 +16,7 @@ on:
         required: false
         type: string
 concurrency:
-  group: gdla-hourly-uploader
+  group: gdla-archive-uploaders
   cancel-in-progress: false
 jobs:
   upload:
