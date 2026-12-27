@@ -172,7 +172,8 @@ function parseCatalogueResponse(responseText, httpStatus, sort) {
       likes: Number(fields[14] ?? 0) || 0,
       downloads: Number(fields[10] ?? 0) || 0,
       version: Number(fields[5] ?? 0) || 0,
-      officialSong: Number(fields[35] ?? 0) || 0,
+      officialSong: Number(fields[12] ?? 0) || 0,
+      customSong: String(Number(fields[35] ?? 0) || 0),
       demon: isDemon,
       demonDifficulty,
       epicValue: Number(fields[42] ?? 0) || 0,
@@ -1179,7 +1180,7 @@ function selfTest() {
     throw new Error("Self-test failed: unavailable-level classification.");
   }
   const searchFixture = [
-    "1:128:2:Example:3:VGVzdCBkZXNjcmlwdGlvbg==:5:22:6:123:9:30:10:999:14:55:15:3:17:0:18:7:35:1:42:0:43:0:45:500",
+    "1:128:2:Example:3:VGVzdCBkZXNjcmlwdGlvbg==:5:22:6:123:9:30:10:999:12:4:14:55:15:3:17:0:18:7:35:557117:42:0:43:0:45:500",
     "123:Creator:456",
     "",
     "1:0:1",
@@ -1188,7 +1189,9 @@ function selfTest() {
   const catalogue = parseCatalogueResponse(searchFixture, 200, { type: 4, name: "recent" });
   if (catalogue.kind !== "ok" || catalogue.records.length !== 1 ||
       catalogue.records[0].id !== "128" || catalogue.records[0].author !== "Creator" ||
-      catalogue.records[0].difficulty !== "Hard" || catalogue.total !== 1) {
+      catalogue.records[0].difficulty !== "Hard" ||
+      catalogue.records[0].officialSong !== 4 || catalogue.records[0].customSong !== "557117" ||
+      catalogue.total !== 1) {
     throw new Error("Self-test failed: catalogue parsing: " + JSON.stringify(catalogue));
   }
   const listFixture = [
@@ -1240,7 +1243,7 @@ function selfTest() {
       !CATALOGUE_SORTS.some((sort) => sort.name === "recent-platformer")) {
     throw new Error("Self-test failed: expanded catalogue sort inventory.");
   }
-  console.log("SELF-TEST PASSED: ranked and filtered catalogues, Lists, Map Packs, Gauntlets, gzip, ID matching and hash1 validation.");
+  console.log("SELF-TEST PASSED: song field mapping, ranked and filtered catalogues, Lists, Map Packs, Gauntlets, gzip, ID matching and hash1 validation.");
 }
 
 async function processBatch(token, maxLevels, initialQueue, excludedIds, retryIds = []) {
