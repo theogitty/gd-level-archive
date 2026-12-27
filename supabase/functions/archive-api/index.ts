@@ -80,6 +80,31 @@ async function normalizeInput(v:string){
  const d=await gdb("/level/"+encodeURIComponent(id));
  return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
 }
+async function enqueueNewgroundsSongs(levelRows:any[]){
+ const songs=new Map<string,{song_id:string,status:string,source_url:string,created_at:number,updated_at:number}>();
+ const links:any[]=[];
+ const now=Date.now();
+ for(const row of levelRows||[]){
+  const id=String(row?.level_id||row?.id||"").trim();
+  if(!/^[0-9]{1,12}$/.test(id))continue;
+  const meta=row?.metadata_json&&typeof row.metadata_json==="object"?row.metadata_json:{};
+  const rawSongId=String(meta.customSong??meta.serverFields?.["35"]??row?.customSong??"0").trim();
+  if(!/^[0-9]{1,12}$/.test(rawSongId)||Number(rawSongId)<=0)continue;
+  const songId=String(Number(rawSongId));
+  songs.set(songId,{song_id:songId,status:"pending",source_url:"https://www.newgrounds.com/audio/listen/"+songId,created_at:now,updated_at:now});
+  links.push({level_id:id,song_id:songId,created_at:now});
+ }
+ if(!songs.size)return {queued:0,linked:0};
+ const songRows=[...songs.values()];
+ const {error:songError}=await db.from("newgrounds_songs").upsert(songRows,{onConflict:"song_id",ignoreDuplicates:true});
+ if(songError)throw songError;
+ const uniqueLinks=[...new Map(links.map(x=>[x.level_id+":"+x.song_id,x])).values()];
+ for(let offset=0;offset<uniqueLinks.length;offset+=500){
+  const {error:linkError}=await db.from("level_newgrounds_songs").upsert(uniqueLinks.slice(offset,offset+500),{onConflict:"level_id,song_id",ignoreDuplicates:true});
+  if(linkError)throw linkError;
+ }
+ return {queued:songRows.length,linked:uniqueLinks.length};
+}
 let archiveLevelCountCache:{count:number;checkedAt:number}|null=null;
 async function getArchivedLevelCount(){
  const now=Date.now();
@@ -793,6 +818,7 @@ Deno.serve(async(req)=>{
      downloads:Math.max(0,Math.trunc(downloads)),
      version:Math.max(0,Math.trunc(Number(input.version)||0)),
      officialSong:Math.max(0,Math.trunc(Number(input.officialSong)||0)),
+     customSong:String(input.customSong??safeFields["35"]??"0").trim().slice(0,12),
      demon:Boolean(input.demon),
      demonType:Math.trunc(Number(input.demonDifficulty)||0),
      epicValue:Math.trunc(Number(input.epicValue)||0),
@@ -835,11 +861,15 @@ Deno.serve(async(req)=>{
     if(error)throw error;
     saved=data?.length||0;
    }
+   let songsQueued=0,songLinksQueued=0,songQueueWarning:string|null=null;
+   try{const songQueue=await enqueueNewgroundsSongs(normalized);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
+   catch(error){songQueueWarning=String(error?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
    return reply({
     ok:true,
     submitted:normalized.length,
     saved,
     duplicates:normalized.length-fresh.length,
+    songsQueued,songLinksQueued,songQueueWarning,
     deferred,
     queuePendingBefore:count||0,
     queueRemainingBefore:available,
@@ -1052,7 +1082,10 @@ Deno.serve(async(req)=>{
    const {count,error:countErr}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");if(countErr)throw countErr;
    const available=Math.max(0,10000-(count||0)),batch=fresh.slice(0,available),deferred=fresh.length-batch.length;
    let saved=0;if(batch.length){const {data,error}=await db.from("levels").upsert(batch,{onConflict:"level_id",ignoreDuplicates:true}).select("level_id");if(error)throw error;saved=data?.length||0}
-   return reply({saved,duplicates:normalized.length-fresh.length,deferred,message:"Added "+saved+" new level(s); skipped "+(normalized.length-fresh.length)+" already known; deferred "+deferred+" because the queue is full."});
+   let songsQueued=0,songLinksQueued=0,songQueueWarning:string|null=null;
+   try{const songQueue=await enqueueNewgroundsSongs(normalized);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
+   catch(error){songQueueWarning=String(error?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
+   return reply({saved,duplicates:normalized.length-fresh.length,deferred,songsQueued,songLinksQueued,songQueueWarning,message:"Added "+saved+" new level(s); skipped "+(normalized.length-fresh.length)+" already known; deferred "+deferred+" because the queue is full."});
   }
   return reply({error:"Not found."},404);
  }catch(e){console.error("archive-api",e);return reply({error:String(e?.message||e).slice(0,350)},502)}
