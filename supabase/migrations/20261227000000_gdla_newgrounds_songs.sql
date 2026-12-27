@@ -42,3 +42,37 @@ grant all on table public.newgrounds_songs to service_role;
 grant all on table public.level_newgrounds_songs to service_role;
 
 notify pgrst, 'reload schema';
+
+-- Preserve the custom-song association in archived level plist metadata,
+-- including when a catalogue refresh finds an already-pending level row.
+create or replace function public.gdla_merge_custom_song_ids(p_links jsonb)
+returns integer
+language plpgsql
+security invoker
+set search_path = public
+as $function$
+declare
+  changed_rows integer;
+begin
+  if jsonb_typeof(p_links) <> 'array' then
+    raise exception 'Song association input must be a JSON array.';
+  end if;
+  update public.levels as l
+  set metadata_json = coalesce(l.metadata_json, '{}'::jsonb) ||
+    jsonb_build_object('customSong', x.song_id)
+  from jsonb_to_recordset(p_links) as x(level_id text, song_id text)
+  where l.level_id = x.level_id
+    and l.status = 'pending'
+    and x.song_id ~ '^[0-9]{1,12}$'
+    and x.song_id <> '0';
+  get diagnostics changed_rows = row_count;
+  return changed_rows;
+end;
+$function$;
+
+revoke all on function public.gdla_merge_custom_song_ids(jsonb) from public;
+revoke all on function public.gdla_merge_custom_song_ids(jsonb) from anon;
+revoke all on function public.gdla_merge_custom_song_ids(jsonb) from authenticated;
+grant execute on function public.gdla_merge_custom_song_ids(jsonb) to service_role;
+
+notify pgrst, 'reload schema';
