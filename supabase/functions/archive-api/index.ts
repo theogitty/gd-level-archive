@@ -199,50 +199,64 @@ Deno.serve(async(req)=>{
    if(!await publicRateAllowed(req))return reply({error:"Search rate limit reached. Wait a minute and try again."},429);
    const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,120);
    if(rawQuery.length<2)return reply({error:"Enter at least two characters to search the Internet Archive profile."},400);
+   const searchType=url.searchParams.get("type")==="songs"?"songs":"levels";
    const page=Math.min(400,Math.max(1,Number(url.searchParams.get("page")||1)||1));
+   const prefix=searchType==="songs"?"gd-newgrounds-song-":"gd-level-archive-";
 
-   // Numeric ID searches use the authoritative item metadata endpoint instead
-   // of the eventually-consistent Advanced Search index.
+   // Numeric ID searches read the exact Internet Archive item, avoiding
+   // Advanced Search's eventual consistency while keeping the same uploader profile.
    if(/^[0-9]{1,12}$/.test(rawQuery)){
-    const identifier="gd-level-archive-"+rawQuery;
+    const identifier=prefix+rawQuery;
     const response=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{
      headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
     });
-    if(response.status===404)return reply({ok:true,total:0,page,items:[]});
+    if(response.status===404)return reply({ok:true,type:searchType,total:0,page,items:[]});
     if(!response.ok)throw Error("Internet Archive item lookup returned HTTP "+response.status+".");
     const item=await response.json();
     if(item?.is_dark===true||Number(item?.is_dark)===1)throw Error("The matching Internet Archive item is dark or restricted.");
     const files=Array.isArray(item?.files)?item.files:[];
-    const hasLevelFile=files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i").test(f.name));
-    if(!hasLevelFile)return reply({ok:true,total:0,page,items:[]});
-    return reply({ok:true,total:1,page,items:[{
+    const hasExpectedFile=searchType==="songs"
+     ?files.some((f:any)=>typeof f?.name==="string"&&(f.name==="song-metadata.json"||/\\.(?:mp3|ogg|wav|flac|aac|m4a|opus)$/i.test(f.name)))
+     :files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i").test(f.name));
+    if(!hasExpectedFile)return reply({ok:true,type:searchType,total:0,page,items:[]});
+    return reply({ok:true,type:searchType,total:1,page,items:[{
      identifier,title:String(item.metadata?.title||identifier),description:String(item.metadata?.description||""),
      creator:String(item.metadata?.creator||""),date:String(item.metadata?.date||""),
-     downloads:Number(item.metadata?.downloads||0),url:"https://archive.org/details/"+encodeURIComponent(identifier)
+     downloads:Number(item.metadata?.downloads||0),
+     songId:searchType==="songs"?rawQuery:null,
+     sourceUrl:searchType==="songs"?"https://www.newgrounds.com/audio/listen/"+rawQuery:"",
+     url:"https://archive.org/details/"+encodeURIComponent(identifier)
     }]});
    }
 
-   // Quote the user's input and escape Lucene/Solr operators so names containing
-   // punctuation cannot break the Advanced Search query.
+   // Escape Lucene/Solr operators so free-text names cannot alter the query.
    const queryEscapes=new Set(Array.from('+-!(){}[]^"~*?:/\\\\'));
    const escaped=[...rawQuery].map((character)=>queryEscapes.has(character)?"\\"+character:character).join("");
    const phrase='"'+escaped+'"';
-   const query='_uploader_useritem:@gd_level_archive_ AND identifier:gd-level-archive-* AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
+   const query='_uploader_useritem:@gd_level_archive_ AND identifier:'+prefix+'* AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
    const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
-   for(const field of ["identifier","title","description","creator","date","downloads"])params.append("fl[]",field);
+   for(const field of ["identifier","title","description","creator","date","downloads","source"])params.append("fl[]",field);
    const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{
     headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
    });
    if(!response.ok)throw Error("Internet Archive search returned HTTP "+response.status+".");
    const result=await response.json();
    const docs=Array.isArray(result?.response?.docs)?result.response.docs:[];
-   const items=docs.filter((item:any)=>/^gd-level-archive-[0-9]{1,12}$/.test(String(item.identifier||""))).map((item:any)=>({
-    identifier:String(item.identifier||""),title:String(item.title||item.identifier||"Untitled level"),
-    description:String(item.description||""),creator:String(item.creator||""),date:String(item.date||""),
-    downloads:Number(item.downloads||0),
-    url:"https://archive.org/details/"+encodeURIComponent(String(item.identifier||""))
-   }));
-   return reply({ok:true,total:Number(result?.response?.numFound||0),page,items});
+   const expectedPrefix=searchType==="songs"?"gd-newgrounds-song-":"gd-level-archive-";
+   const expectedPattern=searchType==="songs"?/^gd-newgrounds-song-[0-9]{1,12}$/:/^gd-level-archive-[0-9]{1,12}$/;
+   const items=docs.filter((item:any)=>expectedPattern.test(String(item.identifier||""))).map((item:any)=>{
+    const identifier=String(item.identifier||"");
+    const songId=searchType==="songs"?identifier.slice(expectedPrefix.length):"";
+    return {
+     identifier,title:String(item.title||identifier|| (searchType==="songs"?"Untitled Newgrounds song":"Untitled level")),
+     description:String(item.description||""),creator:String(item.creator||""),date:String(item.date||""),
+     downloads:Number(item.downloads||0),
+     songId:songId||null,
+     sourceUrl:searchType==="songs"?(String(item.source||"").startsWith("https://www.newgrounds.com/audio/listen/")?String(item.source):"https://www.newgrounds.com/audio/listen/"+songId):"",
+     url:"https://archive.org/details/"+encodeURIComponent(identifier)
+    };
+   });
+   return reply({ok:true,type:searchType,total:Number(result?.response?.numFound||0),page,items});
   }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String(e?.message||e).slice(0,200)},502)}
  }
 
