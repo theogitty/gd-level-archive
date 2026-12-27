@@ -267,15 +267,17 @@ Deno.serve(async(req)=>{
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
    const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
    const requesterId=normalizeRequesterId(url.searchParams.get("requesterId"));
-   const latestQuery=(filter:any)=>db.from("branch_scan_jobs")
-    .select("id,job_type,status,progress_json,error,created_at,updated_at,started_at,finished_at")
-    .contains("state_json",filter)
-    .order("created_at",{ascending:false}).limit(1).maybeSingle();
-   let result=requesterId
-    ?await latestQuery({requesterId})
-    :await latestQuery({requesterHash});
+   const latestQuery=(byRequesterId:boolean)=> {
+    const query=db.from("branch_scan_jobs")
+     .select("id,job_type,status,progress_json,error,created_at,updated_at,started_at,finished_at");
+    const filtered=byRequesterId
+     ?query.contains("state_json",{requesterId})
+     :query.contains("state_json",{requesterHash});
+    return filtered.order("created_at",{ascending:false}).limit(1).maybeSingle();
+   };
+   let result=await latestQuery(Boolean(requesterId));
    // Preserve visibility of jobs created before browser IDs were introduced.
-   if(!result.error&&!result.data&&requesterId)result=await latestQuery({requesterHash});
+   if(!result.error&&!result.data&&requesterId)result=await latestQuery(false);
    if(result.error)throw result.error;
    if(!result.data)return reply({ok:true,job:null});
    return reply({ok:true,job:{
