@@ -73,6 +73,11 @@ jobs:
         run: node scripts/test-archive-version-utils.mjs
       - name: Test synthetic .gdlvl serialization
         run: node scripts/test-gdlvl-format.mjs
+      - name: Check and test Newgrounds song archiving
+        run: |
+          node --check scripts/newgrounds-song-utils.mjs
+          node scripts/test-newgrounds-song-utils.mjs
+          node --check scripts/newgrounds-song-uploader.mjs
       - name: Check frontend JavaScript syntax
         run: node scripts/check-html.mjs
       - name: Test archive counter and server process tracking
