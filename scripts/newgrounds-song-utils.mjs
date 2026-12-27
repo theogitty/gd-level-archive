@@ -13,7 +13,11 @@ function decodeHtml(value) {
 
 function attribute(tag, name) {
   const escaped = name.replace(/[.*+?^$|(){}[\]\\]/g, "\\$&");
-  const match = String(tag).match(new RegExp("\\b" + escaped + "\\s*=\\s*(?:" + '"' + "([^" + '"' + "]*)" + '"' + "|'([^']*)'|([^\\s>]+))", "i"));
+  const source = String(tag);
+  const quoted = source.match(new RegExp("\\b" + escaped + "\\s*=\\s*(['\"])(.*?)\\1", "i"));
+  if (quoted) return decodeHtml(quoted[2]);
+  const unquoted = source.match(new RegExp("\\b" + escaped + "\\s*=\\s*([^\\s>]+)", "i"));
+  return decodeHtml(unquoted ? unquoted[1] : "");
   return decodeHtml(match ? (match[1] ?? match[2] ?? match[3] ?? "") : "");
 }
 
