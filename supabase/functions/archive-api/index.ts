@@ -88,7 +88,7 @@ async function enqueueNewgroundsSongs(levelRows:any[]){
   const id=String(row?.level_id||row?.id||"").trim();
   if(!/^[0-9]{1,12}$/.test(id))continue;
   const meta=row?.metadata_json&&typeof row.metadata_json==="object"?row.metadata_json:{};
-  const rawSongId=String(meta.customSong??meta.serverFields?.["35"]??row?.customSong??"0").trim();
+  const rawSongId=String(meta.customSong&&String(meta.customSong)!=="0"?meta.customSong:meta.serverFields?.["35"]??row?.customSong??"0").trim();
   if(!/^[0-9]{1,12}$/.test(rawSongId)||Number(rawSongId)<=0)continue;
   const songId=String(Number(rawSongId));
   songs.set(songId,{song_id:songId,status:"pending",source_url:"https://www.newgrounds.com/audio/listen/"+songId,created_at:now,updated_at:now});
@@ -103,6 +103,8 @@ async function enqueueNewgroundsSongs(levelRows:any[]){
   const {error:linkError}=await db.from("level_newgrounds_songs").upsert(uniqueLinks.slice(offset,offset+500),{onConflict:"level_id,song_id",ignoreDuplicates:true});
   if(linkError)throw linkError;
  }
+ const {error:metadataError}=await db.rpc("gdla_merge_custom_song_ids",{p_links:uniqueLinks});
+ if(metadataError)throw metadataError;
  return {queued:songRows.length,linked:uniqueLinks.length};
 }
 let archiveLevelCountCache:{count:number;checkedAt:number}|null=null;
@@ -216,7 +218,7 @@ Deno.serve(async(req)=>{
     if(item?.is_dark===true||Number(item?.is_dark)===1)throw Error("The matching Internet Archive item is dark or restricted.");
     const files=Array.isArray(item?.files)?item.files:[];
     const hasExpectedFile=searchType==="songs"
-     ?files.some((f:any)=>typeof f?.name==="string"&&(f.name==="song-metadata.json"||/\\.(?:mp3|ogg|wav|flac|aac|m4a|opus)$/i.test(f.name)))
+     ?files.some((f:any)=>typeof f?.name==="string"&&(f.name==="song-metadata.json"||/\.(?:mp3|ogg|wav|flac|aac|m4a|opus)$/i.test(f.name)))
      :files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i").test(f.name));
     if(!hasExpectedFile)return reply({ok:true,type:searchType,total:0,page,items:[]});
     return reply({ok:true,type:searchType,total:1,page,items:[{
