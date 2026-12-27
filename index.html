@@ -33,10 +33,10 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <!-- Local save import support enabled; deploy revision 2026-12-12 -->
 <h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
 <section aria-labelledby="archive-search-heading">
-<h2 id="archive-search-heading">Search archived levels</h2>
+<h2 id="archive-search-heading">Search the archive</h2>
 <p>Search items uploaded by the GD Level Archive account on Internet Archive. Choose whether to search archived levels or linked Newgrounds songs.</p>
 <div class="manual-sheet-controls">
- <div><label for="archiveSearchInput">Username, level name, or ID</label><input id="archiveSearchInput" type="search" maxlength="120" placeholder="e.g. RobTop, Stereo Madness, 128"></div>
+ <div><label id="archiveSearchInputLabel" for="archiveSearchInput">Username, level name, or level ID</label><input id="archiveSearchInput" type="search" maxlength="120" placeholder="e.g. RobTop, Stereo Madness, 128"></div>
  <button id="archiveSearchButton" type="button">Search archive</button>
 </div>
 <div class="manual-sheet-controls" role="group" aria-label="Archive search type">
@@ -489,6 +489,7 @@ try{
 
 const archiveSearchInput=document.getElementById("archiveSearchInput"),archiveSearchButton=document.getElementById("archiveSearchButton"),archiveSearchStatus=document.getElementById("archiveSearchStatus"),archiveSearchResults=document.getElementById("archiveSearchResults");
 const archiveSearchLevels=document.getElementById("archiveSearchLevels"),archiveSearchSongs=document.getElementById("archiveSearchSongs");
+const archiveSearchInputLabel=document.getElementById("archiveSearchInputLabel");
 let archiveSearchType="levels";
 function setArchiveSearchType(type){
  archiveSearchType=type==="songs"?"songs":"levels";
@@ -497,6 +498,7 @@ function setArchiveSearchType(type){
  archiveSearchLevels.classList.toggle("secondary-button",archiveSearchType!=="levels");
  archiveSearchSongs.classList.toggle("secondary-button",archiveSearchType!=="songs");
  archiveSearchInput.placeholder=archiveSearchType==="songs"?"e.g. artist, song title, or Newgrounds ID":"e.g. RobTop, Stereo Madness, 128";
+ archiveSearchInputLabel.textContent=archiveSearchType==="songs"?"Artist, song title, or Newgrounds song ID":"Username, level name, or level ID";
  archiveSearchResults.replaceChildren();
  archiveSearchStatus.textContent=archiveSearchType==="songs"?"Searching Newgrounds song records in the same Internet Archive profile.":"Searching archived Geometry Dash levels in the Internet Archive profile.";
 }
