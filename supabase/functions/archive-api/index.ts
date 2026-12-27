@@ -193,7 +193,7 @@ Deno.serve(async(req)=>{
     latestVersion:versions.length?versions[versions.length-1].version:null,
     versions
    });
-  }catch(e){console.error("archive level detail",e);return reply({ok:false,error:"Could not load this level's Internet Archive versions: "+String(e?.message||e).slice(0,200)},502)}
+  }catch(e){console.error("archive level detail",e);return reply({ok:false,error:"Could not load this level's Internet Archive versions: "+String((e as any)?.message||e).slice(0,200)},502)}
  }
 
  if(req.method==="GET"&&path.endsWith("/archive/search")){
@@ -259,7 +259,7 @@ Deno.serve(async(req)=>{
     };
    });
    return reply({ok:true,type:searchType,total:Number(result?.response?.numFound||0),page,items});
-  }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String(e?.message||e).slice(0,200)},502)}
+  }catch(e){console.error("archive search",e);return reply({ok:false,error:"Internet Archive search could not be completed: "+String((e as any)?.message||e).slice(0,200)},502)}
  }
 
  if(req.method==="GET"&&path.endsWith("/jobs/latest")){
@@ -267,21 +267,22 @@ Deno.serve(async(req)=>{
    const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
    const requesterHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip)));
    const requesterId=normalizeRequesterId(url.searchParams.get("requesterId"));
-   const latestQuery=()=>db.from("branch_scan_jobs")
+   const latestQuery=(filter:any)=>db.from("branch_scan_jobs")
     .select("id,job_type,status,progress_json,error,created_at,updated_at,started_at,finished_at")
+    .contains("state_json",filter)
     .order("created_at",{ascending:false}).limit(1).maybeSingle();
    let result=requesterId
-    ?await latestQuery().contains("state_json",{requesterId})
-    :await latestQuery().contains("state_json",{requesterHash});
+    ?await latestQuery({requesterId})
+    :await latestQuery({requesterHash});
    // Preserve visibility of jobs created before browser IDs were introduced.
-   if(!result.error&&!result.data&&requesterId)result=await latestQuery().contains("state_json",{requesterHash});
+   if(!result.error&&!result.data&&requesterId)result=await latestQuery({requesterHash});
    if(result.error)throw result.error;
    if(!result.data)return reply({ok:true,job:null});
    return reply({ok:true,job:{
     id:result.data.id,type:result.data.job_type,status:result.data.status,progress:result.data.progress_json||{},error:result.data.error||null,
     createdAt:result.data.created_at,updatedAt:result.data.updated_at,startedAt:result.data.started_at,finishedAt:result.data.finished_at
    }});
-  }catch(e){console.error("latest server job",e);return reply({ok:false,error:"Could not load the latest server process: "+String(e?.message||e).slice(0,200)},503)}
+  }catch(e){console.error("latest server job",e);return reply({ok:false,error:"Could not load the latest server process: "+String((e as any)?.message||e).slice(0,200)},503)}
  }
 
  if(req.method==="GET"&&path.endsWith("/branch/jobs")){
@@ -297,7 +298,7 @@ Deno.serve(async(req)=>{
     id:data.id,status:data.status,progress:data.progress_json||{},error:data.error||null,
     createdAt:data.created_at,updatedAt:data.updated_at,startedAt:data.started_at,finishedAt:data.finished_at
    }});
-  }catch(e){console.error("branch job status",e);return reply({ok:false,error:"Could not read branch scan status: "+String(e?.message||e).slice(0,180)},503)}
+  }catch(e){console.error("branch job status",e);return reply({ok:false,error:"Could not read branch scan status: "+String((e as any)?.message||e).slice(0,180)},503)}
  }
 
 
@@ -314,7 +315,7 @@ Deno.serve(async(req)=>{
     id:data.id,status:data.status,progress:data.progress_json||{},error:data.error||null,
     createdAt:data.created_at,updatedAt:data.updated_at,startedAt:data.started_at,finishedAt:data.finished_at
    }});
-  }catch(e){console.error("level submission job status",e);return reply({ok:false,error:"Could not read submission status: "+String(e?.message||e).slice(0,180)},503)}
+  }catch(e){console.error("level submission job status",e);return reply({ok:false,error:"Could not read submission status: "+String((e as any)?.message||e).slice(0,180)},503)}
  }
 
  if(req.method==="GET"&&path.endsWith("/branch/comments")){
@@ -378,7 +379,7 @@ Deno.serve(async(req)=>{
    }catch(fallbackError){
     throw Error("Boomlings comment lookup failed ("+String(primaryError?.message||primaryError)+"); GDBrowser fallback failed ("+String(fallbackError?.message||fallbackError)+").");
    }
-  }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String(e?.message||e).slice(0,240)},502)}
+  }catch(e){console.error("branch comments",id,e);return reply({ok:false,error:"Could not read public comments for level "+id+": "+String((e as any)?.message||e).slice(0,240)},502)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/acquisition-queue")){
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
@@ -495,7 +496,7 @@ Deno.serve(async(req)=>{
     cooldownBypassedForExplicitIds:uniqueRetryIds.length,
     sessionExcluded:excludeIds.length,targetedStatuses
    });
-  }catch(e){console.error("acquisition queue",e);return reply({ok:false,error:"Could not read the acquisition queue: "+String(e?.message||e).slice(0,220)},503)}
+  }catch(e){console.error("acquisition queue",e);return reply({ok:false,error:"Could not read the acquisition queue: "+String((e as any)?.message||e).slice(0,220)},503)}
  }
  if(req.method==="GET"&&path.endsWith("/levels/manual-pending")){
   try{
@@ -556,7 +557,7 @@ Deno.serve(async(req)=>{
     };
    }).sort((a,b)=>a.submittedAt-b.submittedAt||a.id.localeCompare(b.id));
    return reply({ok:true,generatedAt:new Date(now).toISOString(),count:output.length,rows:output});
-  }catch(e){console.error("manual pending worksheet",e);return reply({ok:false,error:"Could not build the manual-pending worksheet: "+String(e?.message||e).slice(0,240)},503)}
+  }catch(e){console.error("manual pending worksheet",e);return reply({ok:false,error:"Could not build the manual-pending worksheet: "+String((e as any)?.message||e).slice(0,240)},503)}
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
 
@@ -599,7 +600,7 @@ Deno.serve(async(req)=>{
     }
     if(!assigned)break;
    }
-   const results=await Promise.all(workers.map(async(worker)=>{
+   const results:any[]=await Promise.all(workers.map(async(worker)=>{
     if(!worker.desired)return {...worker,triggered:false};
     try{
      const response=await fetch("https://api.github.com/repos/theogitty/gd-level-archive/actions/workflows/"+worker.workflow+"/dispatches",{
@@ -619,7 +620,7 @@ Deno.serve(async(req)=>{
      }
      return {...worker,triggered:true};
     }catch(error){
-     return {...worker,triggered:false,error:String(error?.message||error).slice(0,300)};
+     return {...worker,triggered:false,error:String((error as any)?.message||error).slice(0,300)};
     }
    }));
    const triggered=results.filter(item=>item.triggered);
@@ -646,7 +647,7 @@ Deno.serve(async(req)=>{
     queuedJobs:pending,
     message:responseMessage
    },failed.length?502:202);
-  }catch(e){console.error("manual server worker dispatch",e);return reply({ok:false,error:"Could not start the manual server run: "+String(e?.message||e).slice(0,260)},503)}
+  }catch(e){console.error("manual server worker dispatch",e);return reply({ok:false,error:"Could not start the manual server run: "+String((e as any)?.message||e).slice(0,260)},503)}
  }
 
  if(path.endsWith("/levels/jobs")){
@@ -708,7 +709,7 @@ Deno.serve(async(req)=>{
    }).select("id").single();
    if(error)throw error;
    return reply({ok:true,accepted:true,jobId:data.id,status:"queued",message:"Submission saved on the server. You can close this page; a hosted worker will continue processing it."},202);
-  }catch(e){console.error("level submission job create",e);return reply({ok:false,error:"Could not queue level submission: "+String(e?.message||e).slice(0,220)},503)}
+  }catch(e){console.error("level submission job create",e);return reply({ok:false,error:"Could not queue level submission: "+String((e as any)?.message||e).slice(0,220)},503)}
  }
 
  if(path.endsWith("/branch/jobs")){
@@ -769,7 +770,7 @@ Deno.serve(async(req)=>{
    }).select("id").single();
    if(error)throw error;
    return reply({ok:true,accepted:true,jobId:data.id,status:"queued",message:"Branch scan saved. It will continue on the hosted worker even after this page is closed."},202);
-  }catch(e){console.error("branch job create",e);return reply({ok:false,error:"Could not queue branch scan: "+String(e?.message||e).slice(0,220)},503)}
+  }catch(e){console.error("branch job create",e);return reply({ok:false,error:"Could not queue branch scan: "+String((e as any)?.message||e).slice(0,220)},503)}
  }
  if(path.endsWith("/force-upload")){
   if(req.method!=="POST")return reply({error:"Method not allowed."},405);
@@ -881,7 +882,7 @@ Deno.serve(async(req)=>{
    const persistedSongIds=new Set([...existing,...batch.map(x=>x.level_id)]);
    const songCandidates=normalized.filter(x=>persistedSongIds.has(x.level_id));
    try{const songQueue=await enqueueNewgroundsSongs(songCandidates);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
-   catch(error){songQueueWarning=String(error?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
+   catch(error){songQueueWarning=String((error as any)?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
    return reply({
     ok:true,
     submitted:normalized.length,
@@ -893,7 +894,7 @@ Deno.serve(async(req)=>{
     queueRemainingBefore:available,
     message:"Discovered catalogue records were added as metadata-only pending rows. Playable data still has to be acquired and verified."
    });
-  }catch(e){console.error("acquisition discover",e);return reply({ok:false,error:"Could not insert discovered catalogue records: "+String(e?.message||e).slice(0,220)},503)}
+  }catch(e){console.error("acquisition discover",e);return reply({ok:false,error:"Could not insert discovered catalogue records: "+String((e as any)?.message||e).slice(0,220)},503)}
  }
  if(req.method==="POST"&&path.endsWith("/levels/acquisition-result")){
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for local level acquisition."},401);
@@ -967,7 +968,7 @@ Deno.serve(async(req)=>{
     return reply({error:"The queue row changed during import; no existing playable data was overwritten."},409);
    }
    return reply({ok:true,imported:true,id,decodedBytes:decoded.bytes.byteLength,source:"boomlings-official",message:"Verified playable data saved. The existing hourly uploader will handle archival."});
-  }catch(e){console.error("acquisition import",e);return reply({ok:false,error:"Playable level import failed: "+String(e?.message||e).slice(0,240)},422)}
+  }catch(e){console.error("acquisition import",e);return reply({ok:false,error:"Playable level import failed: "+String((e as any)?.message||e).slice(0,240)},422)}
  }
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  try{
@@ -1027,7 +1028,7 @@ Deno.serve(async(req)=>{
   if(path.endsWith("/archive/check")){
    if(!await publicRateAllowed(req))return reply({error:"Archive duplicate-check rate limit reached. Wait a minute and try again."},429);
    if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>100)return reply({error:"Supply between 1 and 100 level IDs for the Internet Archive check."},400);
-   const ids=[...new Set(body.ids.map((value:any)=>String(value)))];
+   const ids=[...new Set<string>(body.ids.map((value:any)=>String(value)))];
    if(ids.some((id:string)=>!/^[0-9]{1,12}$/.test(id)))return reply({error:"Invalid level ID."},400);
    const archived:string[]=[];
    const concurrency=8;
@@ -1074,7 +1075,7 @@ Deno.serve(async(req)=>{
   }
   if(path.endsWith("/levels/check")){
    if(!Array.isArray(body.ids)||!body.ids.length||body.ids.length>1000)return reply({error:"Supply between 1 and 1,000 level IDs."},400);
-   const ids=[...new Set(body.ids.map((x:any)=>String(x)))];if(ids.some((x:string)=>!/^[0-9]{1,12}$/.test(x)))return reply({error:"Invalid level ID."},400);
+   const ids=[...new Set<string>(body.ids.map((x:any)=>String(x)))];if(ids.some((x:string)=>!/^[0-9]{1,12}$/.test(x)))return reply({error:"Invalid level ID."},400);
    const known=new Set<string>(),pendingKnown=new Set<string>();
    for(let i=0;i<ids.length;i+=100){const {data,error}=await db.from("levels").select("level_id,status").in("level_id",ids.slice(i,i+100));if(error)throw error;for(const x of data||[]){const id=String(x.level_id);known.add(id);if(x.status==="pending")pendingKnown.add(id)}}
    const {count,error}=await db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending");if(error)throw error;
@@ -1104,9 +1105,9 @@ Deno.serve(async(req)=>{
    const persistedSongIds=new Set([...existing,...batch.map(x=>x.level_id)]);
    const songCandidates=normalized.filter(x=>persistedSongIds.has(x.level_id));
    try{const songQueue=await enqueueNewgroundsSongs(songCandidates);songsQueued=songQueue.queued;songLinksQueued=songQueue.linked}
-   catch(error){songQueueWarning=String(error?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
+   catch(error){songQueueWarning=String((error as any)?.message||error).slice(0,220);console.error("Newgrounds song queue",songQueueWarning)}
    return reply({saved,duplicates:normalized.length-fresh.length,deferred,songsQueued,songLinksQueued,songQueueWarning,message:"Added "+saved+" new level(s); skipped "+(normalized.length-fresh.length)+" already known; deferred "+deferred+" because the queue is full."});
   }
   return reply({error:"Not found."},404);
- }catch(e){console.error("archive-api",e);return reply({error:String(e?.message||e).slice(0,350)},502)}
+ }catch(e){console.error("archive-api",e);return reply({error:String((e as any)?.message||e).slice(0,350)},502)}
 });
