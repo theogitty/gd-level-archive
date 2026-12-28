@@ -136,3 +136,21 @@ export function decideArchiveLimit(input = {}) {
     reason
   };
 }
+
+export function latestSongMetadataFile(files = []) {
+  const candidates = [];
+  for (const file of files) {
+    const name = typeof file === "string" ? file : file?.name;
+    if (typeof name !== "string") continue;
+    if (name === "song-metadata.json") candidates.push({ name, version: 1 });
+    const match = name.match(/^song-metadata-v([1-9][0-9]*)\.json$/i);
+    if (match) candidates.push({ name, version: Number(match[1]) });
+  }
+  candidates.sort((a, b) => a.version - b.version || a.name.localeCompare(b.name));
+  return candidates.length ? candidates[candidates.length - 1] : null;
+}
+
+export function nextSongMetadataVersion(files = []) {
+  const latest = latestSongMetadataFile(files);
+  return latest ? latest.version + 1 : 1;
+}

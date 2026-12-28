@@ -4,7 +4,9 @@ import {
   mayRedistributeNewgroundsAudio,
   parseNewgroundsReuploadAllowlist,
   parseNewgroundsSongPage,
-  safeNewgroundsFilename
+  safeNewgroundsFilename,
+  latestSongMetadataFile,
+  nextSongMetadataVersion
 } from "./newgrounds-song-utils.mjs";
 
 const licensedPage = `
@@ -65,4 +67,16 @@ assert.deepEqual(decideArchiveLimit({ httpOk: false, overLimit: 0, rationingEnga
 });
 assert.equal(decideArchiveLimit({ httpOk: true, overLimit: null }).allowed, false);
 
-console.log("Newgrounds song parser and redistribution gate tests passed.");
+assert.deepEqual(latestSongMetadataFile([]), null);
+assert.deepEqual(latestSongMetadataFile([
+  { name: "song-metadata.json" },
+  { name: "song-metadata-v2.json" },
+  { name: "song-metadata-v4.json" }
+]), { name: "song-metadata-v4.json", version: 4 });
+assert.deepEqual(latestSongMetadataFile(["song-metadata.json"]), {
+  name: "song-metadata.json", version: 1
+});
+assert.equal(nextSongMetadataVersion([]), 1);
+assert.equal(nextSongMetadataVersion(["song-metadata.json", "song-metadata-v3.json"]), 4);
+
+console.log("Newgrounds song parser, redistribution gate, and metadata-version tests passed.");

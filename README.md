@@ -165,3 +165,16 @@ The scheduled song worker reads the public Newgrounds audio page and follows onl
 The website search has separate **Levels** and **Newgrounds songs** modes. Both modes query the same `@gd_level_archive_` Internet Archive uploader profile; selecting a type only filters the corresponding item identifiers. Song results link to the original Newgrounds page and the archive record. The scheduled song uploader reuses the existing Supabase and Internet Archive Actions secrets, and it shares an upload concurrency group with the level uploader to avoid competing archive uploads.
 
 CI includes offline tests for Newgrounds page parsing, official download-link detection, redistribution permission checks, filename sanitization, and the corrected Geometry Dash song-field mapping. Automatic level acquisition still depends on the public Boomlings service; upstream HTTP 403 / Cloudflare responses cannot be fixed by retrying or bypassing access controls. Such failures remain recorded for later retry rather than being marked as successfully archived.
+
+
+## Public Geometry Dash profile backups
+
+The profile crawler advances through numeric player IDs in ascending order, starting at 1. Its next ID and cumulative counters are stored in the `profile_crawl_state` Supabase singleton. Each scheduled run checks the next three IDs; missing IDs are skipped, while an upstream error leaves the cursor on the same ID for the next run. This gives a deterministic, resumable sweep that continues to discover accounts with higher player IDs as the game is used.
+
+Each archived player has a stable Internet Archive item named `gd-profile-archive-<playerID>`. A snapshot contains a formatted `.txt`, a structured `.json`, and separate image files for every icon form returned by the public icon endpoint. The snapshot retains the public profile response, player/account IDs, description and statistics, public profile-wall comments, and the player's level-comment history when the profile's comment-history setting is `all`. Comment history marked friends-only or off is not requested. Private messages, private friend lists, credentials, and authenticated account data are not collected.
+
+Profile files are versioned inside the same item. Identical JSON snapshots are verified and skipped; changed snapshots receive the next version. The archive search UI has a Profiles filter and accepts usernames, player IDs, and account IDs.
+
+Newgrounds song metadata is versioned in the song's existing item as well. Audio filenames retain their content hash, and existing same-named archive files are never overwritten with different bytes. A metadata-only change creates a new `song-metadata-vN.json` file.
+
+Apply `supabase/migrations/20261228000000_gdla_profiles.sql` to the project's Supabase database before enabling the new scheduled workflows.

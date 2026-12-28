@@ -201,9 +201,10 @@ Deno.serve(async(req)=>{
    if(!await publicRateAllowed(req))return reply({error:"Search rate limit reached. Wait a minute and try again."},429);
    const rawQuery=String(url.searchParams.get("q")||"").trim().slice(0,120);
    if(rawQuery.length<2)return reply({error:"Enter at least two characters to search the Internet Archive profile."},400);
-   const searchType=url.searchParams.get("type")==="songs"?"songs":"levels";
+   const requestedType=String(url.searchParams.get("type")||"");
+   const searchType=requestedType==="songs"?"songs":requestedType==="profiles"?"profiles":"levels";
    const page=Math.min(400,Math.max(1,Number(url.searchParams.get("page")||1)||1));
-   const prefix=searchType==="songs"?"gd-newgrounds-song-":"gd-level-archive-";
+   const prefix=searchType==="songs"?"gd-newgrounds-song-":searchType==="profiles"?"gd-profile-archive-":"gd-level-archive-";
 
    // Numeric ID searches read the exact Internet Archive item, avoiding
    // Advanced Search's eventual consistency while keeping the same uploader profile.
@@ -212,23 +213,34 @@ Deno.serve(async(req)=>{
     const response=await fetch("https://archive.org/metadata/"+encodeURIComponent(identifier),{
      headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
     });
-    if(response.status===404)return reply({ok:true,type:searchType,total:0,page,items:[]});
+    if(response.status===404 && searchType!=="profiles")return reply({ok:true,type:searchType,total:0,page,items:[]});
+    if(response.status!==404){
     if(!response.ok)throw Error("Internet Archive item lookup returned HTTP "+response.status+".");
     const item=await response.json();
     if(item?.is_dark===true||Number(item?.is_dark)===1)throw Error("The matching Internet Archive item is dark or restricted.");
     const files=Array.isArray(item?.files)?item.files:[];
     const hasExpectedFile=searchType==="songs"
-     ?files.some((f:any)=>typeof f?.name==="string"&&(f.name==="song-metadata.json"||/\.(?:mp3|ogg|wav|flac|aac|m4a|opus)$/i.test(f.name)))
-     :files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i").test(f.name));
-    if(!hasExpectedFile)return reply({ok:true,type:searchType,total:0,page,items:[]});
+     ?files.some((f:any)=>typeof f?.name==="string"&&(/^song-metadata(?:-v[1-9][0-9]*)?\.json$/i.test(f.name)||/\.(?:mp3|ogg|wav|flac|aac|m4a|opus)$/i.test(f.name)))
+     :searchType==="profiles"
+      ?files.some((f:any)=>typeof f?.name==="string"&&new RegExp("^profile-"+rawQuery+"(?:-v[1-9][0-9]*)?\\.(?:json|txt)$","i").test(f.name))
+      :files.some((f:any)=>typeof f?.name==="string"&&new RegExp("(?:^|-)"+rawQuery+"(?:-v[1-9][0-9]*)?\\.gdlvl$","i").test(f.name));
+    if(!hasExpectedFile && searchType!=="profiles")return reply({ok:true,type:searchType,total:0,page,items:[]});
+    if(hasExpectedFile){
+    const username=String(item.metadata?.creator||"");
+    const accountID=String(item.metadata?.["gdla-profile-account-id"]||item.metadata?.gdla_profile_account_id||"");
     return reply({ok:true,type:searchType,total:1,page,items:[{
      identifier,title:String(item.metadata?.title||identifier),description:String(item.metadata?.description||""),
-     creator:String(item.metadata?.creator||""),date:String(item.metadata?.date||""),
-     downloads:Number(item.metadata?.downloads||0),
+     creator:username,date:String(item.metadata?.date||""),downloads:Number(item.metadata?.downloads||0),
      songId:searchType==="songs"?rawQuery:null,
-     sourceUrl:searchType==="songs"?"https://www.newgrounds.com/audio/listen/"+rawQuery:"",
+     playerId:searchType==="profiles"?rawQuery:null,
+     accountId:searchType==="profiles"?accountID:null,
+     username:searchType==="profiles"?username:"",
+     sourceUrl:searchType==="songs"?"https://www.newgrounds.com/audio/listen/"+rawQuery:
+      searchType==="profiles"?"https://gdbrowser.com/u/"+encodeURIComponent(username):"",
      url:"https://archive.org/details/"+encodeURIComponent(identifier)
     }]});
+    }
+    }
    }
 
    // Escape Lucene/Solr operators so free-text names cannot alter the query.
@@ -237,24 +249,32 @@ Deno.serve(async(req)=>{
    const phrase='"'+escaped+'"';
    const query='_uploader_useritem:@gd_level_archive_ AND identifier:'+prefix+'* AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
    const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
-   for(const field of ["identifier","title","description","creator","date","downloads","source"])params.append("fl[]",field);
+   for(const field of ["identifier","title","description","creator","date","downloads","source","gdla-profile-account-id"])params.append("fl[]",field);
    const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{
     headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)
    });
    if(!response.ok)throw Error("Internet Archive search returned HTTP "+response.status+".");
    const result=await response.json();
    const docs=Array.isArray(result?.response?.docs)?result.response.docs:[];
-   const expectedPrefix=searchType==="songs"?"gd-newgrounds-song-":"gd-level-archive-";
-   const expectedPattern=searchType==="songs"?/^gd-newgrounds-song-[0-9]{1,12}$/:/^gd-level-archive-[0-9]{1,12}$/;
+   const expectedPrefix=prefix;
+   const expectedPattern=searchType==="songs"?/^gd-newgrounds-song-[0-9]{1,12}$/
+    :searchType==="profiles"?/^gd-profile-archive-[0-9]{1,12}$/:/^gd-level-archive-[0-9]{1,12}$/;
    const items=docs.filter((item:any)=>expectedPattern.test(String(item.identifier||""))).map((item:any)=>{
     const identifier=String(item.identifier||"");
-    const songId=searchType==="songs"?identifier.slice(expectedPrefix.length):"";
+    const objectID=identifier.slice(expectedPrefix.length);
+    const songId=searchType==="songs"?objectID:"";
+    const playerId=searchType==="profiles"?objectID:"";
+    const creator=String(item.creator||"");
     return {
-     identifier,title:String(item.title||identifier|| (searchType==="songs"?"Untitled Newgrounds song":"Untitled level")),
-     description:String(item.description||""),creator:String(item.creator||""),date:String(item.date||""),
-     downloads:Number(item.downloads||0),
-     songId:songId||null,
-     sourceUrl:searchType==="songs"?(String(item.source||"").startsWith("https://www.newgrounds.com/audio/listen/")?String(item.source):"https://www.newgrounds.com/audio/listen/"+songId):"",
+     identifier,title:String(item.title||identifier||
+      (searchType==="songs"?"Untitled Newgrounds song":searchType==="profiles"?"Geometry Dash profile "+playerId:"Untitled level")),
+     description:String(item.description||""),creator,date:String(item.date||""),
+     downloads:Number(item.downloads||0),songId:songId||null,playerId:playerId||null,
+     accountId:String(item["gdla-profile-account-id"]||item.gdla_profile_account_id||"")||null,
+     username:searchType==="profiles"?creator:"",
+     sourceUrl:searchType==="songs"
+      ?(String(item.source||"").startsWith("https://www.newgrounds.com/audio/listen/")?String(item.source):"https://www.newgrounds.com/audio/listen/"+songId)
+      :searchType==="profiles"?"https://gdbrowser.com/u/"+encodeURIComponent(creator):"",
      url:"https://archive.org/details/"+encodeURIComponent(identifier)
     };
    });

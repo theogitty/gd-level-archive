@@ -5,7 +5,9 @@ import {
   mayRedistributeNewgroundsAudio,
   parseNewgroundsReuploadAllowlist,
   parseNewgroundsSongPage,
-  safeNewgroundsFilename
+  safeNewgroundsFilename,
+  latestSongMetadataFile,
+  nextSongMetadataVersion
 } from "./newgrounds-song-utils.mjs";
 
 const base = process.env.SUPABASE_URL;
@@ -164,6 +166,7 @@ async function uploadAndVerify(identifier, filename, content, contentType, metad
       console.log("SONG_FILE_UNCHANGED " + identifier + "/" + filename);
       return;
     }
+    throw new Error("A same-named Internet Archive file has different bytes; refusing to overwrite " + filename + ".");
   }
   await uploadArchiveObject(identifier, filename, expected, contentType, metadata);
   const archived = await downloadArchiveObject(identifier, filename);
@@ -284,7 +287,7 @@ async function updateSong(songId, values) {
   });
 }
 
-async function saveSongMetadata(identifier, metadataJson, song) {
+async function saveSongMetadata(identifier, metadataJson, song, existingFiles = []) {
   const body = Buffer.from(metadataJson, "utf8");
   const metadata = {
     songId: song.songId,
@@ -300,10 +303,21 @@ async function saveSongMetadata(identifier, metadataJson, song) {
       song.licenseUrl ? "License: " + song.licenseUrl : "Redistribution permission: not recorded; audio is not mirrored."
     ].join("\n")
   };
-  await uploadAndVerify(identifier, "song-metadata.json", body, "application/json", {
+  const latest = latestSongMetadataFile(existingFiles);
+  if (latest) {
+    const archived = await downloadArchiveObject(identifier, latest.name);
+    if (archived.equals(body)) {
+      console.log("SONG_METADATA_UNCHANGED " + identifier + "/" + latest.name);
+      return latest.name;
+    }
+  }
+  const version = latest ? nextSongMetadataVersion(existingFiles) : 1;
+  const filename = "song-metadata-v" + version + ".json";
+  await uploadAndVerify(identifier, filename, body, "application/json", {
     ...metadata,
     mediatype: song.audioArchived ? "audio" : "data"
   });
+  return filename;
 }
 
 async function processSong(songRow, levelLinks) {
@@ -403,7 +417,9 @@ async function processSong(songRow, levelLinks) {
       console.log("SONG_AUDIO_UNCHANGED " + songId);
     }
   }
-  await saveSongMetadata(identifier, JSON.stringify(songMetadata, null, 2) + "\n", metadataForUpload);
+  const metadataFilename = await saveSongMetadata(
+    identifier, JSON.stringify(songMetadata, null, 2) + "\n", metadataForUpload, currentArchive.files
+  );
   const archivedAt = Date.now();
   await updateSong(songId, {
     status: audio ? "uploaded" : "permission_required",
@@ -414,7 +430,7 @@ async function processSong(songRow, levelLinks) {
     archive_identifier: identifier,
     archive_url: "https://archive.org/details/" + identifier,
     audio_filename: audioFilename,
-    metadata_filename: "song-metadata.json",
+    metadata_filename: metadataFilename,
     audio_sha256: audioSha256,
     last_checked_at: archivedAt,
     last_error: permissionReason || null

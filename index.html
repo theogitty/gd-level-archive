@@ -34,7 +34,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
 <section aria-labelledby="archive-search-heading">
 <h2 id="archive-search-heading">Search the archive</h2>
-<p>Search items uploaded by the GD Level Archive account on Internet Archive. Choose whether to search archived levels or linked Newgrounds songs.</p>
+<p>Search public Geometry Dash levels, player profiles, and linked Newgrounds song records uploaded to the Internet Archive.</p>
 <div class="manual-sheet-controls">
  <div><label id="archiveSearchInputLabel" for="archiveSearchInput">Username, level name, or level ID</label><input id="archiveSearchInput" type="search" maxlength="120" placeholder="e.g. RobTop, Stereo Madness, 128"></div>
  <button id="archiveSearchButton" type="button">Search archive</button>
@@ -42,6 +42,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div class="manual-sheet-controls" role="group" aria-label="Archive search type">
  <button id="archiveSearchLevels" type="button" aria-pressed="true">Levels</button>
  <button id="archiveSearchSongs" type="button" aria-pressed="false" class="secondary-button">Newgrounds songs</button>
+ <button id="archiveSearchProfiles" type="button" aria-pressed="false" class="secondary-button">Profiles</button>
 </div>
 <p id="archiveSearchStatus" role="status" aria-live="polite"></p>
 <div id="archiveSearchResults" class="archive-search-results" aria-live="polite"></div>
@@ -489,21 +490,28 @@ try{
 
 const archiveSearchInput=document.getElementById("archiveSearchInput"),archiveSearchButton=document.getElementById("archiveSearchButton"),archiveSearchStatus=document.getElementById("archiveSearchStatus"),archiveSearchResults=document.getElementById("archiveSearchResults");
 const archiveSearchLevels=document.getElementById("archiveSearchLevels"),archiveSearchSongs=document.getElementById("archiveSearchSongs");
+const archiveSearchProfiles=document.getElementById("archiveSearchProfiles");
 const archiveSearchInputLabel=document.getElementById("archiveSearchInputLabel");
 let archiveSearchType="levels";
 function setArchiveSearchType(type){
- archiveSearchType=type==="songs"?"songs":"levels";
+ archiveSearchType=type==="songs"?"songs":type==="profiles"?"profiles":"levels";
  archiveSearchLevels.setAttribute("aria-pressed",String(archiveSearchType==="levels"));
  archiveSearchSongs.setAttribute("aria-pressed",String(archiveSearchType==="songs"));
+ archiveSearchProfiles.setAttribute("aria-pressed",String(archiveSearchType==="profiles"));
  archiveSearchLevels.classList.toggle("secondary-button",archiveSearchType!=="levels");
  archiveSearchSongs.classList.toggle("secondary-button",archiveSearchType!=="songs");
- archiveSearchInput.placeholder=archiveSearchType==="songs"?"e.g. artist, song title, or Newgrounds ID":"e.g. RobTop, Stereo Madness, 128";
- archiveSearchInputLabel.textContent=archiveSearchType==="songs"?"Artist, song title, or Newgrounds song ID":"Username, level name, or level ID";
+ archiveSearchProfiles.classList.toggle("secondary-button",archiveSearchType!=="profiles");
+ archiveSearchInput.placeholder=archiveSearchType==="songs"?"e.g. artist, song title, or Newgrounds ID":
+  archiveSearchType==="profiles"?"e.g. username, player ID, or account ID":"e.g. RobTop, Stereo Madness, 128";
+ archiveSearchInputLabel.textContent=archiveSearchType==="songs"?"Artist, song title, or Newgrounds song ID":
+  archiveSearchType==="profiles"?"Username, player ID, or account ID":"Username, level name, or level ID";
  archiveSearchResults.replaceChildren();
- archiveSearchStatus.textContent=archiveSearchType==="songs"?"Searching Newgrounds song records in the same Internet Archive profile.":"Searching archived Geometry Dash levels in the Internet Archive profile.";
+ archiveSearchStatus.textContent=archiveSearchType==="songs"?"Searching Newgrounds song records in the Internet Archive profile.":
+  archiveSearchType==="profiles"?"Searching archived public Geometry Dash profiles.":"Searching archived Geometry Dash levels in the Internet Archive profile.";
 }
 archiveSearchLevels.addEventListener("click",()=>setArchiveSearchType("levels"));
 archiveSearchSongs.addEventListener("click",()=>setArchiveSearchType("songs"));
+archiveSearchProfiles.addEventListener("click",()=>setArchiveSearchType("profiles"));
 const archiveLevelDialog=document.getElementById("archiveLevelDialog");
 const archiveLevelDialogTitle=document.getElementById("archiveLevelDialogTitle");
 const archiveLevelDialogMeta=document.getElementById("archiveLevelDialogMeta");
@@ -559,14 +567,16 @@ async function searchArchivedLevels(){
  if(query.length<2){archiveSearchStatus.textContent="Enter at least two characters.";return}
  const type=archiveSearchType;
  archiveSearchButton.disabled=true;
- archiveSearchStatus.textContent=type==="songs"?"Searching Newgrounds songs in the Internet Archive profile…":"Searching archived levels in the Internet Archive profile…";
+ archiveSearchStatus.textContent=type==="songs"?"Searching Newgrounds songs in the Internet Archive profile…":
+   type==="profiles"?"Searching public Geometry Dash profiles in the Internet Archive profile…":"Searching archived levels in the Internet Archive profile…";
  archiveSearchResults.replaceChildren();
  try{
   const response=await fetch(API+"/archive/search?q="+encodeURIComponent(query)+"&type="+encodeURIComponent(type),{cache:"no-store"});
   const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||"Archive search failed.");
-  const noun=type==="songs"?"song":"level";
+  const noun=type==="songs"?"song":type==="profiles"?"profile":"level";
   archiveSearchStatus.textContent=data.total+" "+noun+(data.total===1?"":"s")+" found in the Internet Archive profile.";
-  if(!data.items.length){archiveSearchResults.textContent=type==="songs"?"No matching archived Newgrounds song records were found.":"No matching archived levels were found.";return}
+  if(!data.items.length){archiveSearchResults.textContent=type==="songs"?"No matching archived Newgrounds song records were found.":
+   type==="profiles"?"No matching archived public profiles were found.":"No matching archived levels were found.";return}
   for(const item of data.items){
    const row=document.createElement("div");row.className="archive-result";
    const detail=document.createElement("div");
@@ -577,11 +587,13 @@ async function searchArchivedLevels(){
     detail.append(title);
    }else{
     const title=document.createElement("strong");
-    title.textContent=item.title||("Newgrounds song "+(item.songId||""));
+    title.textContent=item.title||(type==="profiles"?"Geometry Dash profile "+(item.playerId||""):"Newgrounds song "+(item.songId||""));
     detail.append(title);
    }
    const meta=document.createElement("div");meta.className="archive-result-meta";
-   meta.textContent=(item.description||"").slice(0,320)+(item.creator?" · Artist/creator: "+item.creator:"")+(item.date?" · "+item.date:"");
+   meta.textContent=(item.description||"").slice(0,320)+(item.creator?(type==="profiles"?" · Username: ":" · Artist/creator: ")+item.creator:"")+
+    (type==="profiles"?" · Player ID: "+(item.playerId||"")+(item.accountId?" · Account ID: "+item.accountId:""):"")+
+    (item.date?" · "+item.date:"");
    detail.append(meta);
    row.append(detail);
    if(type==="songs"){
@@ -590,9 +602,14 @@ async function searchArchivedLevels(){
     songLink.href=item.sourceUrl||("https://www.newgrounds.com/audio/listen/"+encodeURIComponent(songId));
     songLink.target="_blank";songLink.rel="noopener noreferrer";songLink.textContent="Open Newgrounds song";
     row.append(songLink);
+   }else if(type==="profiles"){
+    const profileLink=document.createElement("a");
+    profileLink.href=item.sourceUrl||("https://gdbrowser.com/u/"+encodeURIComponent(item.username||item.playerId||""));
+    profileLink.target="_blank";profileLink.rel="noopener noreferrer";profileLink.textContent="Open Geometry Dash profile";
+    row.append(profileLink);
    }
    const archiveLink=document.createElement("a");archiveLink.href=item.url;archiveLink.target="_blank";archiveLink.rel="noopener noreferrer";
-   archiveLink.textContent=type==="songs"?"Open Internet Archive record":"Open item";
+   archiveLink.textContent=type==="songs"?"Open Internet Archive record":type==="profiles"?"Open archived profile":"Open item";
    row.append(archiveLink);
    archiveSearchResults.append(row);
   }
