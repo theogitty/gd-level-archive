@@ -18,6 +18,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check discovery script syntax
+        run: node --check scripts/railway-catalogue-discovery.mjs
+
+      - name: Test discovery result handling
+        run: node scripts/railway-catalogue-discovery.mjs --self-test
+
       - name: Validate Railway trigger configuration
         env:
           WORKER_URL: ${{ secrets.RAILWAY_WORKER_URL }}
