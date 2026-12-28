@@ -1,10 +1,5 @@
 name: Archive health check
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/archive-health.yml"
-      - "supabase/functions/archive-api/index.ts"
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
@@ -19,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   health:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

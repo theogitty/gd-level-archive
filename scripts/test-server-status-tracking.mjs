@@ -19,7 +19,14 @@ assert.ok(latestJobQueryStart >= 0 && latestJobQueryEnd > latestJobQueryStart, "
 const latestJobQuery = api.slice(latestJobQueryStart, latestJobQueryEnd);
 assert.ok(latestJobQuery.indexOf('.contains("state_json",{requesterId})') < latestJobQuery.indexOf(".maybeSingle()"), "requester ID filter must run before maybeSingle");
 assert.ok(latestJobQuery.indexOf('.contains("state_json",{requesterHash})') < latestJobQuery.indexOf(".maybeSingle()"), "legacy requester hash filter must run before maybeSingle");
-assert.match(api, /_uploader_useritem:@gd_level_archive_ AND identifier:gd-level-archive-\*/, "archive total should query only this uploader's GDLA level items");
-assert.match(api, /archiveCountVerified:archived!==null/, "health should report whether the archive total was verified");
+assert.match(api, /q:"_uploader_useritem:@gd_level_archive_ AND identifier:"\+prefix\+"\*"/, "archive statistics should query the requested item prefix");
+assert.match(api, /safeArchiveCount\("gd-level-archive-"\)/, "health should count archived Geometry Dash levels");
+assert.match(api, /safeArchiveCount\("gd-profile-archive-"\)/, "health should count archived player profiles");
+assert.match(api, /safeArchiveCount\("gd-newgrounds-song-"\)/, "health should count archived Newgrounds songs");
+assert.match(api, /statistics:\s*\{\s*levels,profiles,newgroundsSongs/, "health should expose separate upload statistics for every archive type");
+assert.match(api, /totals:\s*\{waiting,archived,archivedCountVerified:allArchiveCountsVerified\}/, "health should expose merged totals");
+assert.match(api, /workflow:"profile-archive-uploader\.yml"/, "manual upload should dispatch the profile uploader");
+assert.match(api, /workflow:"newgrounds-song-uploader\.yml"/, "manual upload should dispatch the Newgrounds uploader");
+assert.match(api, /archiveCountVerified:allArchiveCountsVerified/, "health should report whether all archive totals were verified");
 
-console.log("SELF-TEST PASSED: archived total uses Internet Archive items and server process tracking uses a stable browser ID.");
+console.log("SELF-TEST PASSED: per-type and merged archive statistics are exposed, all uploaders can be dispatched, and server process tracking uses a stable browser ID.");
