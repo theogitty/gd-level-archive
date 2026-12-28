@@ -107,23 +107,39 @@ async function enqueueNewgroundsSongs(levelRows:any[]){
  if(metadataError)throw metadataError;
  return {queued:songRows.length,linked:uniqueLinks.length};
 }
-let archiveLevelCountCache:{count:number;checkedAt:number}|null=null;
-async function getArchivedLevelCount(){
+const archiveItemCountCache = new Map<string,{count:number;checkedAt:number}>();
+async function getArchivedItemCount(prefix:string){
  const now=Date.now();
- if(archiveLevelCountCache&&now-archiveLevelCountCache.checkedAt<5*60*1000)return archiveLevelCountCache;
+ const cached=archiveItemCountCache.get(prefix);
+ if(cached&&now-cached.checkedAt<5*60*1000)return cached;
  const params=new URLSearchParams({
-  q:"_uploader_useritem:@gd_level_archive_ AND identifier:gd-level-archive-*",
+  q:"_uploader_useritem:@gd_level_archive_ AND identifier:"+prefix+"*",
   output:"json",rows:"1",page:"1"
  });
  const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{
   headers:{accept:"application/json"},signal:AbortSignal.timeout(15000)
  });
- if(!response.ok)throw Error("Internet Archive advanced search returned HTTP "+response.status+".");
+ if(!response.ok)throw Error("Internet Archive advanced search returned HTTP "+response.status+" for "+prefix+".");
  const result:any=await response.json();
  const count=Number(result?.response?.numFound);
- if(!Number.isSafeInteger(count)||count<0)throw Error("Internet Archive returned an invalid archived-level count.");
- archiveLevelCountCache={count,checkedAt:now};
- return archiveLevelCountCache;
+ if(!Number.isSafeInteger(count)||count<0)throw Error("Internet Archive returned an invalid item count for "+prefix+".");
+ const value={count,checkedAt:now};
+ archiveItemCountCache.set(prefix,value);
+ return value;
+}
+async function countStatus(table:string,idField:string,status:string):Promise<number>{
+ const {count,error}=await db.from(table).select(idField,{count:"exact",head:true}).eq("status",status);
+ if(error)throw error;
+ return Number(count||0);
+}
+async function safeArchiveCount(prefix:string){
+ try{
+  const result=await getArchivedItemCount(prefix);
+  return {count:result.count,verified:true as const,checkedAt:result.checkedAt};
+ }catch(error){
+  console.error("archive count "+prefix,error);
+  return {count:null,verified:false as const,checkedAt:null};
+ }
 }
 
 Deno.serve(async(req)=>{
@@ -131,25 +147,80 @@ Deno.serve(async(req)=>{
  const url=new URL(req.url),path=url.pathname.replace(/\/$/,"");
  if(req.method==="GET"&&path.endsWith("/health")){
   try{
-   const [pending,uploaded]=await Promise.all([
-    db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","pending"),
-    db.from("levels").select("level_id",{count:"exact",head:true}).eq("status","uploaded")
+   const statusQueries=[
+    ["levels","level_id","pending"],["levels","level_id","uploaded"],["levels","level_id","failed"],
+    ["profiles","player_id","pending"],["profiles","player_id","uploaded"],["profiles","player_id","failed"],
+    ["profiles","player_id","invalid"],["profiles","player_id","restricted"],
+    ["newgrounds_songs","song_id","pending"],["newgrounds_songs","song_id","uploaded"],
+    ["newgrounds_songs","song_id","failed"],["newgrounds_songs","song_id","permission_required"],
+    ["newgrounds_songs","song_id","unavailable"]
+   ] as const;
+   const [statusCounts,archiveCounts,crawlResult]=await Promise.all([
+    Promise.all(statusQueries.map(async([table,idField,status])=>({
+     key:table+":"+status,count:await countStatus(table,idField,status)
+    }))),
+    Promise.all([
+     safeArchiveCount("gd-level-archive-"),
+     safeArchiveCount("gd-profile-archive-"),
+     safeArchiveCount("gd-newgrounds-song-")
+    ]),
+    db.from("profile_crawl_state").select(
+     "next_player_id,checked_ids,profiles_found,profiles_missing,profiles_queued,profiles_archived,profiles_duplicate,profiles_invalid,profiles_restricted,last_player_id,last_outcome,updated_at"
+    ).eq("id",true).maybeSingle()
    ]);
-   if(pending.error)throw pending.error;if(uploaded.error)throw uploaded.error;
-   // Uploaded Supabase rows are intentionally purged after six hours. The
-   // Internet Archive item index is therefore the durable source of truth
-   // for the lifetime archived-level total.
-   let archived:number|null=null,archiveCountCheckedAt:string|null=null;
-   try{
-    const archiveCount=await getArchivedLevelCount();
-    archived=archiveCount.count;
-    archiveCountCheckedAt=new Date(archiveCount.checkedAt).toISOString();
-   }catch(error){console.error("archive-api archived-level count",error)}
+   if(crawlResult.error)throw crawlResult.error;
+   const counts:any={};
+   for(const item of statusCounts)counts[item.key]=item.count;
+   const levels={
+    pending:counts["levels:pending"],uploadedRows:counts["levels:uploaded"],failed:counts["levels:failed"],
+    archived:archiveCounts[0].count,archiveCountVerified:archiveCounts[0].verified
+   };
+   const profiles={
+    pending:counts["profiles:pending"],uploadedRows:counts["profiles:uploaded"],failed:counts["profiles:failed"],
+    invalid:counts["profiles:invalid"],restricted:counts["profiles:restricted"],
+    archived:archiveCounts[1].count,archiveCountVerified:archiveCounts[1].verified
+   };
+   const newgroundsSongs={
+    pending:counts["newgrounds_songs:pending"],uploadedRows:counts["newgrounds_songs:uploaded"],
+    failed:counts["newgrounds_songs:failed"],permissionRequired:counts["newgrounds_songs:permission_required"],
+    unavailable:counts["newgrounds_songs:unavailable"],
+    archived:archiveCounts[2].count,archiveCountVerified:archiveCounts[2].verified
+   };
+   const waiting=levels.pending+levels.failed+profiles.pending+profiles.failed+
+    newgroundsSongs.pending+newgroundsSongs.failed+newgroundsSongs.permissionRequired;
+   const allArchiveCountsVerified=archiveCounts.every(item=>item.verified);
+   const archived=allArchiveCountsVerified
+    ?Number(levels.archived||0)+Number(profiles.archived||0)+Number(newgroundsSongs.archived||0)
+    :null;
+   const archivedRows=levels.uploadedRows+profiles.uploadedRows+newgroundsSongs.uploadedRows+
+    newgroundsSongs.permissionRequired;
+   const checkedAt=Math.max(...archiveCounts.map(item=>item.checkedAt||0));
+   const crawl=crawlResult.data||null;
    return reply({
-    ok:true,database:"reachable",pending:pending.count||0,uploaded:uploaded.count||0,
-    archived,archiveCountVerified:archived!==null,archiveCountCheckedAt,checkedAt:new Date().toISOString()
+    ok:true,database:"reachable",pending:waiting,uploaded:archivedRows,archived,
+    archiveCountVerified:allArchiveCountsVerified,
+    archiveCountCheckedAt:checkedAt?new Date(checkedAt).toISOString():null,
+    statistics:{
+     levels,profiles,newgroundsSongs,
+     totals:{waiting,archived,archivedCountVerified:allArchiveCountsVerified}
+    },
+    profileCrawl:crawl?{
+     nextPlayerId:Number(crawl.next_player_id||1),
+     idsChecked:Number(crawl.checked_ids||0),
+     validProfilesFound:Number(crawl.profiles_found||0),
+     missingSkipped:Number(crawl.profiles_missing||0),
+     queued:Number(crawl.profiles_queued||0),
+     alreadyArchived:Number(crawl.profiles_archived||0),
+     duplicates:Number(crawl.profiles_duplicate||0),
+     invalidSkipped:Number(crawl.profiles_invalid||0),
+     restrictedSkipped:Number(crawl.profiles_restricted||0),
+     lastPlayerId:crawl.last_player_id?String(crawl.last_player_id):null,
+     lastOutcome:String(crawl.last_outcome||""),
+     updatedAt:crawl.updated_at?new Date(Number(crawl.updated_at)).toISOString():null
+    }:null,
+    checkedAt:new Date().toISOString()
    });
-  }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database health check failed."},503)}
+  }catch(e){console.error("archive-api health",e);return reply({ok:false,error:"Database or archive statistics check failed: "+String((e as any)?.message||e).slice(0,200)},503)}
  }
 
 
@@ -247,7 +318,7 @@ Deno.serve(async(req)=>{
    const queryEscapes=new Set(Array.from('+-!(){}[]^"~*?:/\\\\'));
    const escaped=[...rawQuery].map((character)=>queryEscapes.has(character)?"\\"+character:character).join("");
    const phrase='"'+escaped+'"';
-   const query='_uploader_useritem:@gd_level_archive_ AND identifier:'+prefix+'* AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+')';
+   const query='_uploader_useritem:@gd_level_archive_ AND identifier:'+prefix+'* AND (title:'+phrase+' OR description:'+phrase+' OR creator:'+phrase+' OR identifier:'+phrase+' OR gdla-profile-account-id:'+phrase+')';
    const params=new URLSearchParams({q:query,output:"json",rows:"25",page:String(page),"sort[]":"date desc"});
    for(const field of ["identifier","title","description","creator","date","downloads","source","gdla-profile-account-id"])params.append("fl[]",field);
    const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{
@@ -812,18 +883,41 @@ Deno.serve(async(req)=>{
   const slot=now;
   const reservation=await db.from("hourly_runs").insert({hour_slot:slot,started_at:now,outcome:"manual:requested"}).select("hour_slot").single();
   if(reservation.error)throw reservation.error;
-  const dispatch=await fetch("https://api.github.com/repos/theogitty/gd-level-archive/actions/workflows/hourly-uploader.yml/dispatches",{
-   method:"POST",
-   headers:{authorization:"Bearer "+token,accept:"application/vnd.github+json","x-github-api-version":"2022-11-28","content-type":"application/json"},
-   body:JSON.stringify({ref:"main",inputs:{force_slot:String(slot)}})
-  });
-  if(!dispatch.ok){
+  const uploadWorkflows=[
+   {name:"levels",workflow:"hourly-uploader.yml",inputs:{force_slot:String(slot)}},
+   {name:"profiles",workflow:"profile-archive-uploader.yml",inputs:{}},
+   {name:"Newgrounds songs",workflow:"newgrounds-song-uploader.yml",inputs:{run_upload:"true"}}
+  ];
+  const dispatchResults=await Promise.all(uploadWorkflows.map(async item=>{
+   try{
+    const response=await fetch("https://api.github.com/repos/theogitty/gd-level-archive/actions/workflows/"+item.workflow+"/dispatches",{
+     method:"POST",
+     headers:{authorization:"Bearer "+token,accept:"application/vnd.github+json","x-github-api-version":"2022-11-28","content-type":"application/json"},
+     body:JSON.stringify({ref:"main",inputs:item.inputs})
+    });
+    if(!response.ok){
+     const detail=(await response.text()).slice(0,240);
+     throw Error("HTTP "+response.status+(detail?": "+detail:""));
+    }
+    return {type:item.name,triggered:true};
+   }catch(error){
+    return {type:item.name,triggered:false,error:String((error as any)?.message||error).slice(0,240)};
+   }
+  }));
+  const failedDispatches=dispatchResults.filter(item=>!item.triggered);
+  if(failedDispatches.length){
    await db.from("hourly_runs").update({outcome:"manual:dispatch_failed"}).eq("hour_slot",slot);
-   const detail=(await dispatch.text()).slice(0,350);
-   console.error("GitHub workflow dispatch failed",dispatch.status,detail);
-   return reply({error:"GitHub rejected the workflow dispatch (HTTP "+dispatch.status+"): "+detail},502);
+   return reply({
+    accepted:dispatchResults.some(item=>item.triggered),
+    uploads:dispatchResults,
+    error:"Some upload workflows could not be dispatched: "+failedDispatches.map(item=>item.type+": "+item.error).join("; ")
+   },502);
   }
-  return reply({accepted:true,message:"Manual upload check queued. It will process as many eligible levels as the runtime safety window and Internet Archive limits allow.",requestedAt:new Date(now).toISOString()});
+  return reply({
+   accepted:true,uploads:dispatchResults,
+   message:"Manual upload checks queued for levels, public profiles, and Newgrounds songs. The upload workflows share the archive-upload concurrency group and will run one at a time.",
+   requestedAt:new Date(now).toISOString()
+  });
  }
  if(req.method==="POST"&&path.endsWith("/levels/acquisition-discover")){
   if(!archiveAdminAuthorized(req))return reply({error:"Owner authentication is required for catalogue discovery."},401);

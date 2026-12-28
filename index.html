@@ -57,7 +57,7 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 </section>
 <section aria-labelledby="manual-upload-heading">
 <h2 id="manual-upload-heading">Manual upload check</h2>
-<p>Enter your private manual-upload passphrase to request an immediate run. This does not bypass Internet Archive limits. Manual requests have a 10-minute cooldown.</p>
+<p>Enter your private manual-upload passphrase to request immediate upload checks for levels, public profiles, and Newgrounds songs. This does not bypass Internet Archive limits. Manual requests have a 10-minute cooldown.</p>
 <label for="manualUploadPassphrase" style="display:block;color:#aaa;font-size:13px;margin:12px 0 6px">Owner passphrase (required for imports and manual uploads)</label><input id="manualUploadPassphrase" type="password" autocomplete="off" spellcheck="false" style="width:100%;padding:12px;border:1px solid #34343d;border-radius:10px;background:#15151b;color:#ddd">
 <p class="note">Enter the owner passphrase here before importing playable level data. It is sent to the archive API over HTTPS and cleared after the import or manual-upload request.</p>
 <div style="text-align:right"><button id="forceUpload" type="button">Force upload check</button></div>
@@ -113,7 +113,17 @@ forceUploadButton.addEventListener("click",async()=>{
  }catch(error){forceUploadStatus.textContent=error.message||String(error)}
  finally{manualUploadPassphrase.value="";forceUploadButton.disabled=false}
 });
-fetch(API+"/health",{cache:"no-store"}).then(async r=>{const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");const archived=Number.isSafeInteger(d.archived)&&d.archived>=0?d.archived.toLocaleString()+" archived":"archived count temporarily unavailable";healthLabel.textContent="Archive online · "+Number(d.pending||0).toLocaleString()+" waiting · "+archived;}).catch(()=>{healthLabel.textContent="Archive status could not be checked right now.";});
+fetch(API+"/health",{cache:"no-store"}).then(async r=>{
+ const d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||"Status unavailable");
+ const s=d.statistics||{},levels=s.levels||{},profiles=s.profiles||{},songs=s.newgroundsSongs||{},crawl=d.profileCrawl||{};
+ const count=(value)=>Number.isSafeInteger(value)&&value>=0?value.toLocaleString():"unavailable";
+ const total=Number.isSafeInteger(d.archived)&&d.archived>=0?count(d.archived):"unavailable";
+ const levelArchived=count(levels.archived),profileArchived=count(profiles.archived),songArchived=count(songs.archived);
+ const levelWaiting=Number(levels.pending||0)+Number(levels.failed||0);
+ const profileWaiting=Number(profiles.pending||0)+Number(profiles.failed||0);
+ const songWaiting=Number(songs.pending||0)+Number(songs.failed||0)+Number(songs.permissionRequired||0);
+ healthLabel.textContent="Archive online · "+total+" total archived (levels "+levelArchived+", profiles "+profileArchived+", Newgrounds songs "+songArchived+") · Waiting: levels "+count(levelWaiting)+", profiles "+count(profileWaiting)+", songs "+count(songWaiting)+" · Profile scan: "+count(crawl.validProfilesFound||0)+" valid, "+count(crawl.missingSkipped||0)+" nonexistent skipped, "+count(crawl.queued||0)+" queued; next player ID "+count(crawl.nextPlayerId||1);
+}).catch(()=>{healthLabel.textContent="Archive statistics could not be checked right now.";});
 const form=document.getElementById("form"),field=document.getElementById("links"),status=document.getElementById("status"),button=document.getElementById("submit");
 const branchButton=document.getElementById("branchScan"),branchStatus=document.getElementById("branchStatus");
 const lastServerProcessButton=document.getElementById("viewLastServerProcess"),lastServerProcessStatus=document.getElementById("lastServerProcessStatus");

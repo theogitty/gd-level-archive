@@ -1,7 +1,8 @@
 // Content-aware Internet Archive uploader for public Geometry Dash player profiles.
 import { createHash } from "node:crypto";
 import {
-  formatProfileArchiveText, nextProfileVersion, profileIconFilename, profileVersionFilename
+  formatProfileArchiveText, nextProfileVersion, profileIconFilename, profileVersionFilename,
+  validateProfileSnapshot, validatePublicProfileIdentity
 } from "./profile-archive-utils.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -18,7 +19,9 @@ const HEADERS = {
   "content-type": "application/json"
 };
 const RETRY_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-const MAX_BATCH = 25;
+const MAX_VALID_PROFILES_PER_RUN = 25;
+const PAGE_SIZE = 50;
+const MAX_ROWS_INSPECTED_PER_RUN = 500;
 const MIN_ROW_BUDGET_MS = 60 * 1000;
 const RUN_DEADLINE = Date.now() + 24 * 60 * 1000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -155,14 +158,15 @@ function currentVersionFile(files, playerID) {
   const legacy = (files || []).find((file) => file?.name === "profile-" + playerID + ".json" || file?.name === "profile.json");
   return legacy ? { file: legacy, version: 1 } : null;
 }
-async function loadPendingProfiles() {
+async function loadPendingProfiles(afterPlayerID, limit) {
   const cutoff = Date.now() - RETRY_COOLDOWN_MS;
   const url = new URL("/rest/v1/profiles", BASE);
   url.searchParams.set("select", "player_id,account_id,username,status,profile_json,icons_json,submitted_at,last_checked_at");
   url.searchParams.set("status", "in.(pending,failed)");
   url.searchParams.set("or", "(last_checked_at.is.null,last_checked_at.lte." + cutoff + ")");
-  url.searchParams.set("order", "submitted_at.asc,player_id.asc");
-  url.searchParams.set("limit", String(MAX_BATCH));
+  url.searchParams.set("order", "player_id.asc");
+  if (afterPlayerID) url.searchParams.set("player_id", "gt." + afterPlayerID);
+  url.searchParams.set("limit", String(limit));
   const rows = await rest(url);
   if (!Array.isArray(rows)) throw new Error("Supabase profile queue was not an array.");
   return rows;
@@ -188,6 +192,28 @@ function buildSnapshot(row) {
     sha256: String(icon.sha256 || "")
   }));
   return { snapshot: { ...snapshot, iconManifest: manifest }, icons };
+}
+async function fetchCurrentPublicProfile(playerID) {
+  const response = await fetch("https://gdbrowser.com/api/profile/" + encodeURIComponent(playerID) + "?player=1", {
+    headers: { accept: "application/json", "user-agent": "GD-Level-Archive/1.0" },
+    signal: AbortSignal.timeout(25000)
+  });
+  const body = await response.text();
+  if (response.status === 404 || body.trim() === "-1") {
+    return { valid: false, reason: "The public profile no longer exists." };
+  }
+  if (!response.ok) {
+    throw new Error("GDBrowser profile validation returned HTTP " + response.status + ": " + body.slice(0, 180));
+  }
+  let profile;
+  try { profile = JSON.parse(body); }
+  catch { throw new Error("GDBrowser profile validation returned invalid JSON."); }
+  if (profile === -1 || profile === "-1" || profile?.error) {
+    return { valid: false, reason: "GDBrowser reports that this public profile does not exist." };
+  }
+  const identity = validatePublicProfileIdentity(playerID, profile);
+  if (!identity.valid) return { valid: false, reason: "The public profile failed identity validation: " + identity.reason };
+  return { valid: true, profile, username: identity.username };
 }
 async function uploadProfile(row) {
   const playerID = String(row.player_id);
@@ -282,35 +308,91 @@ async function checkArchiveLimit(identifier) {
     overLimit: payload?.over_limit ?? null, rationing: payload?.detail?.rationing_engaged ?? null };
 }
 async function main() {
-  const rows = await loadPendingProfiles();
-  if (!rows.length) {
+  const firstRows = await loadPendingProfiles("", 1);
+  if (!firstRows.length) {
     console.log("No public profiles are waiting for Internet Archive upload.");
     return;
   }
-  const firstIdentifier = archiveIdentifier(rows[0].player_id);
+  const firstIdentifier = archiveIdentifier(firstRows[0].player_id);
   const limit = await checkArchiveLimit(firstIdentifier);
   console.log("PROFILE_ARCHIVE_LIMIT " + JSON.stringify(limit));
   if (!limit.allowed) {
     console.log("Profile batch paused: Internet Archive upload limit/rationing could not be verified as available.");
     return;
   }
-  let uploaded = 0, failed = 0, deferred = 0;
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index];
-    if (Date.now() + MIN_ROW_BUDGET_MS > RUN_DEADLINE) { deferred = rows.length - index; break; }
-    const playerID = String(row.player_id);
-    try {
-      await uploadProfile(row);
-      uploaded += 1;
-    } catch (error) {
-      failed += 1;
-      const message = String(error?.message || error).slice(0, 900);
-      try { await updateProfile(playerID, { status: "failed", last_checked_at: Date.now(), last_error: message }); }
-      catch (updateError) { console.error("Could not record profile failure " + playerID + ": " + String(updateError).slice(0, 200)); }
-      console.error("Profile " + playerID + ": " + message);
+
+  let uploaded = 0, failed = 0, skippedInvalid = 0, deferred = 0;
+  let validProfilesAttempted = 0, rowsInspected = 0, afterPlayerID = "";
+  let stopScanning = false;
+  while (validProfilesAttempted < MAX_VALID_PROFILES_PER_RUN &&
+      rowsInspected < MAX_ROWS_INSPECTED_PER_RUN && Date.now() + MIN_ROW_BUDGET_MS < RUN_DEADLINE &&
+      !stopScanning) {
+    const pageLimit = Math.min(PAGE_SIZE, MAX_ROWS_INSPECTED_PER_RUN - rowsInspected);
+    const rows = await loadPendingProfiles(afterPlayerID, pageLimit);
+    if (!rows.length) break;
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
+      rowsInspected += 1;
+      afterPlayerID = String(row.player_id);
+      if (Date.now() + MIN_ROW_BUDGET_MS > RUN_DEADLINE) {
+        deferred += rows.length - index;
+        stopScanning = true;
+        break;
+      }
+      const playerID = String(row.player_id);
+      let profileValidated = false;
+      try {
+        const snapshot = parseJson(row.profile_json, {});
+        const storedIdentity = validateProfileSnapshot(playerID, snapshot);
+        if (!storedIdentity.valid) {
+          skippedInvalid += 1;
+          await updateProfile(playerID, {
+            status: "invalid", last_checked_at: Date.now(),
+            last_error: "Invalid stored profile snapshot; not uploaded: " + storedIdentity.reason
+          });
+          console.warn("PROFILE_SKIPPED_INVALID " + playerID + ": " + storedIdentity.reason);
+          continue;
+        }
+        const current = await fetchCurrentPublicProfile(playerID);
+        if (!current.valid) {
+          skippedInvalid += 1;
+          await updateProfile(playerID, {
+            status: "invalid", last_checked_at: Date.now(), last_error: current.reason
+          });
+          console.warn("PROFILE_SKIPPED_NONEXISTENT " + playerID + ": " + current.reason);
+          continue;
+        }
+        // Only a valid, currently-existing profile consumes the per-run upload quota.
+        profileValidated = true;
+        validProfilesAttempted += 1;
+        row.username = current.username;
+        row.account_id = String(current.profile.accountID ?? current.profile.accountId ?? row.account_id ?? "");
+        row.profile_json = {
+          ...snapshot, playerID, username: current.username,
+          accountID: row.account_id, profile: current.profile
+        };
+        await uploadProfile(row);
+        uploaded += 1;
+      } catch (error) {
+        failed += 1;
+        const message = String(error?.message || error).slice(0, 900);
+        try {
+          await updateProfile(playerID, { status: "failed", last_checked_at: Date.now(), last_error: message });
+        } catch (updateError) {
+          console.error("Could not record profile failure " + playerID + ": " + String(updateError).slice(0, 200));
+        }
+        console.error("Profile " + playerID + ": " + message);
+        // A failed live profile lookup is an upstream outage, not proof the
+        // profile is invalid. Stop this batch rather than wasting requests.
+        if (!profileValidated) stopScanning = true;
+      }
+      await pause(500);
+      if (validProfilesAttempted >= MAX_VALID_PROFILES_PER_RUN || stopScanning) break;
     }
-    await pause(250);
   }
-  console.log("PROFILE_UPLOADER_RESULT " + JSON.stringify({ selected: rows.length, uploaded, failed, deferred }));
+  console.log("PROFILE_UPLOADER_RESULT " + JSON.stringify({
+    validProfilesAttempted, uploaded, failed,
+    skippedInvalidOrNonexistent: skippedInvalid, rowsInspected, deferred
+  }));
 }
 await main();

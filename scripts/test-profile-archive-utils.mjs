@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import {
   extractCommentRows, formatProfileArchiveText, nextProfileVersion,
-  normalizeCommentRecord, profileIconFilename, profileVersionFilename
+  normalizeCommentRecord, profileIconFilename, profileVersionFilename,
+  validateProfileSnapshot, validatePublicProfileIdentity
 } from "./profile-archive-utils.mjs";
 const rows = extractCommentRows({ comments: [{ id: 2 }, null, { id: 3 }] });
 assert.deepEqual(rows.map((row) => row.id), [2, 3]);
@@ -31,4 +32,16 @@ assert.match(report, /Test profile/);
 assert.match(report, /Level ID: 789/);
 assert.match(report, /Nice profile/);
 assert.match(report, /cube\.png/);
+assert.deepEqual(validatePublicProfileIdentity("123", { playerID: "123", username: "ValidPlayer" }), {
+  valid: true, playerID: "123", username: "ValidPlayer"
+});
+assert.equal(validatePublicProfileIdentity("123", null).valid, false);
+assert.equal(validatePublicProfileIdentity("123", { playerID: "124", username: "Other" }).reason, "player-id-mismatch");
+assert.equal(validatePublicProfileIdentity("123", { playerID: "123" }).reason, "profile-username-missing");
+assert.equal(validatePublicProfileIdentity("123", { playerID: "123", username: "Player 123" }).valid, false);
+assert.equal(validateProfileSnapshot("123", {
+  playerID: "123", username: "ValidPlayer", profile: { playerID: "123", username: "ValidPlayer" }
+}).valid, true);
+assert.equal(validateProfileSnapshot("123", { playerID: "123", profile: { playerID: "123" } }).valid, false);
+
 console.log("PROFILE ARCHIVE UTILITY TESTS PASSED");

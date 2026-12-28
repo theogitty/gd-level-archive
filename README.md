@@ -169,12 +169,21 @@ CI includes offline tests for Newgrounds page parsing, official download-link de
 
 ## Public Geometry Dash profile backups
 
-The profile crawler advances through numeric player IDs in ascending order, starting at 1. Its next ID and cumulative counters are stored in the `profile_crawl_state` Supabase singleton. Each scheduled run checks the next three IDs; missing IDs are skipped, while an upstream error leaves the cursor on the same ID for the next run. This gives a deterministic, resumable sweep that continues to discover accounts with higher player IDs as the game is used.
+The profile crawler advances through numeric player IDs in ascending order, starting at 1. Its next ID and cumulative counters are stored in the `profile_crawl_state` Supabase singleton. Each scheduled run queues up to three **new, validated public profiles**, scanning up to 150 player IDs to find them. A nonexistent ID or invalid profile response advances the cursor but does not consume the three-profile quota. An upstream error leaves the cursor on the same ID for the next run.
 
 Each archived player has a stable Internet Archive item named `gd-profile-archive-<playerID>`. A snapshot contains a formatted `.txt`, a structured `.json`, and separate image files for every icon form returned by the public icon endpoint. The snapshot retains the public profile response, player/account IDs, description and statistics, public profile-wall comments, and the player's level-comment history when the profile's comment-history setting is `all`. Comment history marked friends-only or off is not requested. Private messages, private friend lists, credentials, and authenticated account data are not collected.
 
-Profile files are versioned inside the same item. Identical JSON snapshots are verified and skipped; changed snapshots receive the next version. The archive search UI has a Profiles filter and accepts usernames, player IDs, and account IDs.
+Profile files are versioned inside the same item. Identical JSON snapshots are verified and skipped; changed snapshots receive the next version. The crawler requires a matching numeric player ID and a real username. Before upload, the uploader validates the stored snapshot and fetches the public profile again. Confirmed missing/invalid profiles are marked `invalid`, never uploaded, and do not consume the per-run quota; temporary upstream errors remain retryable. The archive search UI has a Profiles filter and accepts usernames, player IDs, and account IDs.
 
 Newgrounds song metadata is versioned in the song's existing item as well. Audio filenames retain their content hash, and existing same-named archive files are never overwritten with different bytes. A metadata-only change creates a new `song-metadata-vN.json` file.
 
 Apply `supabase/migrations/20261228000000_gdla_profiles.sql` to the project's Supabase database before enabling the new scheduled workflows.
+
+
+## Archive-wide upload statistics and manual runs
+
+The public `/health` endpoint reports separate lifetime Internet Archive item counts and queue states for Geometry Dash levels, player profiles, and Newgrounds songs, plus a merged total. Profile crawl counters separately report valid profiles discovered, nonexistent IDs skipped, queued profiles, duplicates, invalid profiles, and restricted items.
+
+The owner-only **Force upload check** dispatches all three upload workflows: the level uploader, profile uploader, and Newgrounds song uploader. These workflows share the `gdla-archive-uploaders` concurrency group so they do not upload to Internet Archive simultaneously. The scheduled workflows also run independently on their normal schedules.
+
+Apply `supabase/migrations/20261228010000_gdla_profile_validation_and_stats.sql` after the initial profile-table migration to enable invalid/restricted profile states and the additional cumulative crawler counters.

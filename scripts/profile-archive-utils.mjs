@@ -115,3 +115,38 @@ export function formatProfileArchiveText(snapshot) {
     "See the matching profile-<playerID>-vN.json file for the complete structured source snapshot.", "");
   return lines.join("\n");
 }
+
+export function validatePublicProfileIdentity(playerID, profile) {
+  const expectedID = String(playerID || "").trim();
+  if (!/^[0-9]{1,12}$/.test(expectedID) || expectedID === "0") {
+    return { valid: false, reason: "invalid-player-id" };
+  }
+  if (!profile || typeof profile !== "object" || Array.isArray(profile)) {
+    return { valid: false, reason: "profile-data-missing" };
+  }
+  const reportedID = String(profile.playerID ?? profile.playerId ?? profile.id ?? "").trim();
+  if (reportedID !== expectedID) {
+    return { valid: false, reason: "player-id-mismatch" };
+  }
+  const username = String(profile.username ?? profile.name ?? "").trim();
+  if (!username || /^player\s+[0-9]+$/i.test(username)) {
+    return { valid: false, reason: "profile-username-missing" };
+  }
+  return { valid: true, playerID: expectedID, username };
+}
+
+export function validateProfileSnapshot(playerID, snapshot) {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    return { valid: false, reason: "profile-snapshot-missing" };
+  }
+  if (String(snapshot.playerID ?? "").trim() !== String(playerID)) {
+    return { valid: false, reason: "snapshot-player-id-mismatch" };
+  }
+  const identity = validatePublicProfileIdentity(playerID, snapshot.profile);
+  if (!identity.valid) return identity;
+  const snapshotUsername = String(snapshot.username ?? "").trim();
+  if (snapshotUsername && snapshotUsername !== identity.username) {
+    return { valid: false, reason: "snapshot-username-mismatch" };
+  }
+  return identity;
+}

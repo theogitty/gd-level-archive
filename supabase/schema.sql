@@ -97,7 +97,7 @@ create table if not exists public.profiles (
   player_id text primary key check (player_id ~ '^[0-9]{1,12}$' and player_id <> '0'),
   account_id text,
   username text not null,
-  status text not null default 'pending' check (status in ('pending', 'uploaded', 'failed')),
+  status text not null default 'pending' check (status in ('pending', 'uploaded', 'failed', 'invalid', 'restricted')),
   source_url text not null,
   profile_json jsonb not null,
   icons_json jsonb not null default '[]'::jsonb,
@@ -123,6 +123,8 @@ create table if not exists public.profile_crawl_state (
   profiles_queued bigint not null default 0,
   profiles_archived bigint not null default 0,
   profiles_duplicate bigint not null default 0,
+  profiles_invalid bigint not null default 0,
+  profiles_restricted bigint not null default 0,
   last_player_id bigint,
   last_outcome text,
   updated_at bigint not null

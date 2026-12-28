@@ -2,7 +2,9 @@
 // that repeated scheduled runs keep advancing through the Geometry Dash player-ID
 // space instead of depending on popularity, discovery links, or a random sample.
 import { createHash } from "node:crypto";
-import { extractCommentRows, normalizeCommentRecord } from "./profile-archive-utils.mjs";
+import {
+  extractCommentRows, normalizeCommentRecord, validatePublicProfileIdentity
+} from "./profile-archive-utils.mjs";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Missing Supabase profile-crawler configuration.");
@@ -12,7 +14,8 @@ const HEADERS = {
   ...(SUPABASE_KEY.startsWith("sb_secret_") ? {} : { authorization: "Bearer " + SUPABASE_KEY }),
   accept: "application/json"
 };
-const PROFILES_PER_RUN = 3;
+const VALID_PROFILES_PER_RUN = 3;
+const MAX_IDS_PER_RUN = 150;
 const REQUEST_DELAY_MS = 180;
 const MAX_COMMENT_PAGES = 1000;
 const MAX_ICON_BYTES = 5 * 1024 * 1024;
@@ -137,6 +140,8 @@ async function saveCursor(currentID, nextID, outcome) {
     profiles_queued: Number(outcome.profiles_queued || 0),
     profiles_archived: Number(outcome.profiles_archived || 0),
     profiles_duplicate: Number(outcome.profiles_duplicate || 0),
+    profiles_invalid: Number(outcome.profiles_invalid || 0),
+    profiles_restricted: Number(outcome.profiles_restricted || 0),
     last_player_id: String(currentID), last_outcome: String(outcome.last_outcome || "checked"),
     updated_at: Date.now()
   };
@@ -186,31 +191,80 @@ async function processPlayerID(playerID, counters) {
     counters.profiles_duplicate += 1;
     return "database-duplicate";
   }
+
   const profile = await publicJson("/profile/" + encodeURIComponent(playerID) + "?player=1");
   if (!profile || typeof profile !== "object") {
     counters.profiles_missing += 1;
     return "no-public-profile";
   }
-  const reportedID = String(profile.playerID ?? profile.playerId ?? "");
-  if (reportedID !== playerID) throw new Error("The profile endpoint did not return requested player ID " + playerID + ".");
+  const identity = validatePublicProfileIdentity(playerID, profile);
+  if (!identity.valid) {
+    counters.profiles_invalid += 1;
+    return "invalid-public-profile:" + identity.reason;
+  }
+
   const accountID = String(profile.accountID ?? profile.accountId ?? "");
-  const username = String(profile.username ?? profile.name ?? ("Player " + playerID)).slice(0, 100);
+  const username = identity.username;
   counters.profiles_found += 1;
   const archive = await checkArchiveProfile(playerID);
-  if (!archive.verified || archive.archived) {
-    counters.profiles_archived += 1;
+  if (!archive.verified && !archive.restricted) {
+    throw new Error(archive.error || "Could not verify the existing Internet Archive profile item.");
+  }
+
+  if (archive.restricted) {
     const now = Date.now();
     const inserted = await insertProfile({
-      player_id: playerID, account_id: accountID || null, username, status: "uploaded",
+      player_id: playerID,
+      account_id: accountID || null,
+      username,
+      status: "restricted",
       source_url: "https://gdbrowser.com/u/" + encodeURIComponent(username),
-      profile_json: { playerID, accountID, username, archiveDuplicate: true, publicProfile: profile },
-      icons_json: [], submitted_at: now, last_checked_at: now,
-      archive_identifier: archive.identifier, archive_url: "https://archive.org/details/" + archive.identifier,
-      archived_at: now, last_error: archive.error || null, updated_at: now
+      profile_json: {
+        schema: "gdla-public-profile-v1",
+        playerID, accountID, username, profile,
+        archiveRestricted: true
+      },
+      icons_json: [],
+      submitted_at: now,
+      last_checked_at: now,
+      archive_identifier: archive.identifier,
+      archive_url: "https://archive.org/details/" + archive.identifier,
+      archived_at: null,
+      last_error: archive.error || "The existing Internet Archive item is restricted; it was not modified.",
+      updated_at: now
     });
     if (!inserted) counters.profiles_duplicate += 1;
-    return archive.archived ? "already-in-archive" : "archive-restricted";
+    else counters.profiles_restricted += 1;
+    return "archive-restricted";
   }
+
+  if (archive.archived) {
+    const now = Date.now();
+    const inserted = await insertProfile({
+      player_id: playerID,
+      account_id: accountID || null,
+      username,
+      status: "uploaded",
+      source_url: "https://gdbrowser.com/u/" + encodeURIComponent(username),
+      profile_json: {
+        schema: "gdla-public-profile-v1",
+        playerID, accountID, username, profile,
+        archiveDuplicate: true
+      },
+      icons_json: [],
+      submitted_at: now,
+      last_checked_at: now,
+      archive_identifier: archive.identifier,
+      archive_url: "https://archive.org/details/" + archive.identifier,
+      archived_at: now,
+      last_error: null,
+      updated_at: now
+    });
+    if (!inserted) counters.profiles_duplicate += 1;
+    else counters.profiles_archived += 1;
+    return "already-in-archive";
+  }
+
   const visibility = String(profile.commentHistory ?? profile.commentHistoryVisibility ?? "unknown").toLowerCase();
   let history = { comments: [], status: "not-public", pagesRead: 0 };
   if (visibility === "all") history = await fetchPublicCommentCollection(playerID, "commentHistory");
@@ -256,10 +310,17 @@ async function main() {
     profiles_missing: Number(state.profiles_missing || 0),
     profiles_queued: Number(state.profiles_queued || 0),
     profiles_archived: Number(state.profiles_archived || 0),
-    profiles_duplicate: Number(state.profiles_duplicate || 0)
+    profiles_duplicate: Number(state.profiles_duplicate || 0),
+    profiles_invalid: Number(state.profiles_invalid || 0),
+    profiles_restricted: Number(state.profiles_restricted || 0)
   };
-  console.log("Starting monotonic profile scan at player ID " + playerID + ".");
-  for (let index = 0; index < PROFILES_PER_RUN; index += 1) {
+  console.log("Starting monotonic profile scan at player ID " + playerID +
+    "; target=" + VALID_PROFILES_PER_RUN + " new valid profiles; scan bound=" + MAX_IDS_PER_RUN + " IDs.");
+  let idsCheckedThisRun = 0;
+  let validProfilesQueuedThisRun = 0;
+  let missingSkippedThisRun = 0;
+  let invalidSkippedThisRun = 0;
+  while (validProfilesQueuedThisRun < VALID_PROFILES_PER_RUN && idsCheckedThisRun < MAX_IDS_PER_RUN) {
     if (playerID > 999999999999) throw new Error("Geometry Dash player-ID cursor exceeded the supported 12-digit range.");
     let outcome;
     try { outcome = await processPlayerID(String(playerID), counters); }
@@ -268,12 +329,23 @@ async function main() {
       break;
     }
     counters.checked_ids += 1;
+    idsCheckedThisRun += 1;
+    if (outcome === "queued-for-archive") validProfilesQueuedThisRun += 1;
+    if (outcome === "no-public-profile") missingSkippedThisRun += 1;
+    if (String(outcome).startsWith("invalid-public-profile:")) invalidSkippedThisRun += 1;
     const nextID = playerID + 1;
     await saveCursor(playerID, nextID, { ...counters, last_outcome: outcome });
     console.log("PROFILE_SCAN " + playerID + ": " + outcome + "; next=" + nextID + ".");
     playerID = nextID;
     await pause(REQUEST_DELAY_MS);
   }
-  console.log("PROFILE_SCAN_SUMMARY " + JSON.stringify({ nextPlayerID: playerID, ...counters }));
+  console.log("PROFILE_SCAN_SUMMARY " + JSON.stringify({
+    nextPlayerID: playerID, idsCheckedThisRun, validProfilesQueuedThisRun,
+    missingSkippedThisRun, invalidSkippedThisRun,
+    targetValidProfiles: VALID_PROFILES_PER_RUN,
+    scanBoundReached: idsCheckedThisRun >= MAX_IDS_PER_RUN &&
+      validProfilesQueuedThisRun < VALID_PROFILES_PER_RUN,
+    ...counters
+  }));
 }
 await main();
