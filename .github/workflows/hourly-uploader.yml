@@ -1,8 +1,8 @@
-name: Hourly Internet Archive uploader
+name: 15-minute Internet Archive level uploader
 on:
   schedule:
-    # Run away from the top of the hour to reduce GitHub schedule congestion.
-    - cron: "17 * * * *"
+    # Run four times per hour, offset from exact quarter-hours to reduce schedule congestion.
+    - cron: "2,17,32,47 * * * *"
   push:
     branches: [main]
     paths:
