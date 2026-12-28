@@ -9,8 +9,13 @@ on:
       - "supabase/migrations/20261214023000_gdla_level_submission_jobs.sql"
       - "supabase/migrations/20261214043000_gdla_atomic_worker_claims.sql"
       - "supabase/migrations/20261227000000_gdla_newgrounds_songs.sql"
+      - "supabase/migrations/20261228000000_gdla_profiles.sql"
       - ".github/workflows/deploy-supabase.yml"
   workflow_dispatch:
+concurrency:
+  group: gdla-supabase-database-migrations
+  queue: max
+  cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -103,6 +108,27 @@ jobs:
           fi
           echo "Newgrounds song queue and level-song associations applied."
           cat /tmp/gdla-newgrounds-migration.json
+      - name: Apply public Geometry Dash profile archive migration
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          SQL_FILE="supabase/migrations/20261228000000_gdla_profiles.sql"
+          test -s "$SQL_FILE"
+          PAYLOAD="$(jq -n --arg name "20261228000000_gdla_profiles" --rawfile query "$SQL_FILE" '{name: $name, query: $query}')"
+          STATUS="$(curl --silent --show-error --output /tmp/gdla-profiles-migration.json --write-out '%{http_code}' \
+            --request POST \
+            --url "https://api.supabase.com/v1/projects/ripiqfcdurmdwgawgbva/database/migrations" \
+            --header "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data "$PAYLOAD")"
+          if [ "$STATUS" != "200" ]; then
+            echo "Supabase public-profile migration returned HTTP $STATUS."
+            cat /tmp/gdla-profiles-migration.json
+            exit 1
+          fi
+          echo "Public Geometry Dash profiles and monotonic crawl cursor applied."
+          cat /tmp/gdla-profiles-migration.json
       - name: Deploy archive API
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

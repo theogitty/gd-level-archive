@@ -8,6 +8,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: gdla-supabase-database-migrations
+  queue: max
+  cancel-in-progress: false
 jobs:
   migrate:
     runs-on: ubuntu-latest
