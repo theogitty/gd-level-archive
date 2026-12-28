@@ -135,7 +135,8 @@ const MAX_LEVELS_PER_RUN=10_000;
 // increase this delay; otherwise large archives would leave failures untouched
 // for weeks even when the hourly uploader has ample capacity.
 const RETRY_COOLDOWN_HOURS=6;
-const now=Date.now(),runDeadline=now+17*60*1000,minRowBudgetMs=8*60*1000,forcedSlot=Number(process.env.FORCE_UPLOAD_SLOT||0),isForced=Number.isSafeInteger(forcedSlot)&&forcedSlot>0,slot=isForced?forcedSlot:Math.floor(now/3600000);
+const now=Date.now(),runDeadline=now+22*60*1000,minRowBudgetMs=8*60*1000,forcedSlot=Number(process.env.FORCE_UPLOAD_SLOT||0),isForced=Number.isSafeInteger(forcedSlot)&&forcedSlot>0,slot=isForced?forcedSlot:Math.floor(now/(15*60*1000));
+const UPLOAD_CONCURRENCY=3;
 if(isForced){
  const claimed=await rest("hourly_runs?hour_slot=eq."+slot+"&outcome=eq.manual%3Arequested",{method:"PATCH",headers:{"prefer":"return=representation"},body:JSON.stringify({outcome:"manual:running"})});
  if(!claimed?.length){console.log("Manual upload reservation is missing or already claimed.");process.exit(0)}
@@ -195,13 +196,17 @@ try{
  // Fetch and process each selected payload inside its own item-level error boundary.
  // A disappearing or unreadable row must not abort the rest of the batch.
  let uploaded=0,unchanged=0,failed=0,deferredForBudget=0;
- for(let index=0;index<selected.length;index++){
-  const row=selected[index];
-  if(Date.now()+minRowBudgetMs>runDeadline){
-   deferredForBudget=selected.length-index;
-   console.warn("Stopping before the run deadline; deferred "+deferredForBudget+" level(s) safely to a later run.");
-   break;
-  }
+ const uploadQueue={nextIndex:0,stopStarting:false};
+ async function uploadWorker(){
+  while(!uploadQueue.stopStarting){
+   if(Date.now()+minRowBudgetMs>runDeadline){
+    uploadQueue.stopStarting=true;
+    return;
+   }
+   const index=uploadQueue.nextIndex;
+   if(index>=selected.length)return;
+   uploadQueue.nextIndex=index+1;
+   const row=selected[index];
   const id=String(row.level_id),identifier="gd-level-archive-"+id;
   try{
    const levelUrl="levels?select=level_data&level_id=eq."+encodeURIComponent(id)+"&status=eq.pending&level_data=not.is.null&limit=1";
@@ -284,7 +289,13 @@ try{
     uploaded++;
     console.log("VERSION_UPLOADED "+id+": archived version "+versionNumber+" as "+filename+".");
   }catch(e){failed++;await patch(id,{last_error:String(e?.message||e).slice(0,900),last_checked_at:Date.now()});console.error("Level "+id+":",e?.message||e)}
+  }
  }
+ const workerCount=Math.min(UPLOAD_CONCURRENCY,selected.length);
+ console.log("UPLOADER_PARALLELISM "+JSON.stringify({concurrency:workerCount}));
+ await Promise.all(Array.from({length:workerCount},()=>uploadWorker()));
+ deferredForBudget=Math.max(0,selected.length-uploadQueue.nextIndex);
+ if(deferredForBudget)console.warn("Stopping before the run deadline; deferred "+deferredForBudget+" level(s) safely to a later run.");
  await finish("uploaded:"+uploaded+";unchanged:"+unchanged+";failed:"+failed+";deferred:"+deferredForBudget);
 }catch(e){await finish("failed:"+String(e?.message||e).slice(0,500));throw e}
 async function finish(outcome){const finalOutcome=isForced?"manual:complete:"+outcome:outcome;await rest("hourly_runs?hour_slot=eq."+slot,{method:"PATCH",headers:{"prefer":"return=minimal"},body:JSON.stringify({finished_at:Date.now(),outcome:finalOutcome})})}
