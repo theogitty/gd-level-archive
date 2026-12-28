@@ -222,7 +222,7 @@ private:
         m_busy = true;
 
         auto payload = matjson::Value::object();
-        payload["clientVersion"] = "0.1.0";
+        payload["clientVersion"] = "0.2.0";
 
         m_request.spawn(
             "GDLA Quiet Sync: claim missing level",
@@ -294,8 +294,8 @@ private:
             return;
         }
 
-        // This request profile is intentionally Windows-only in mod.json.
-        // The archive repository has verified dvs=3 for this client profile.
+        // This request profile is intentionally Windows / Geometry Dash 2.2091-only in mod.json.
+        // Boomlings documents binaryVersion=51 for 2.209/2.2091 and dvs=3 for Windows.
         std::string body =
             "levelID=" + m_levelId +
             "&secret=" + kCommonSecret +
@@ -375,7 +375,7 @@ private:
 
         std::string body =
             "secret=" + std::string(kCommonSecret) +
-            "&gameVersion=22&binaryVersion=51&gdw=0&type=19&diff=-&len=-&page=0&total=0&str=" +
+            "&gameVersion=22&binaryVersion=51&dvs=3&gdw=0&type=19&diff=-&len=-&page=0&total=0&str=" +
             m_levelId;
 
         m_request.spawn(
