@@ -92,7 +92,7 @@ async function uploadArchiveObject(identifier, filename, content, mimeType, meta
     "x-archive-meta-source": metadata.sourceUrl,
     "x-archive-meta-subject": "Geometry Dash; Geometry Dash player profile; public profile; " + metadata.username,
     "x-archive-meta-gdla-profile-id": String(metadata.playerID),
-    "x-archive-meta-gdla-account-id": String(metadata.accountID || ""),
+    "x-archive-meta-gdla-profile-account-id": String(metadata.accountID || ""),
     "x-archive-meta-gdla-profile-version": String(metadata.version),
     "x-archive-meta-gdla-content-sha256": String(metadata.contentHash)
   };

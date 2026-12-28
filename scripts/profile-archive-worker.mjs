@@ -20,7 +20,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const ICON_FORMS = [
   ["cube", "icon"], ["ship", "ship"], ["ball", "ball"], ["ufo", "ufo"],
   ["wave", "wave"], ["robot", "robot"], ["spider", "spider"],
-  ["swing", "swing"], ["cursed", "deathEffect"]
+  ["swing", "swing"], ["jetpack", "jetpack"], ["cursed", "deathEffect"]
 ];
 function query(values) { return new URLSearchParams(values).toString(); }
 function sha256(bytes) { return createHash("sha256").update(bytes).digest("hex"); }
