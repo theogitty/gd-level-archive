@@ -16,7 +16,7 @@ When **Enable GDLA background sync** is enabled, it checks the archive for one p
 
 ## Current compatibility
 
-The initial request profile is intentionally limited to **Windows / Geometry Dash 2.2081**. The project already verifies gameVersion 22, binaryVersion 51, and dvs 3 for that client profile. Other platforms and game versions must not be added until their request parameters and Geode builds have been verified.
+The initial request profile is intentionally limited to **Windows / Geometry Dash 2.2081**, built against Geode SDK **5.11.2**. The project already verifies gameVersion 22, binaryVersion 51, and dvs 3 for that client profile. Other platforms and game versions must not be added until their request parameters and Geode builds have been verified.
 
 ## Build
 

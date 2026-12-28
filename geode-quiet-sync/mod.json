@@ -1,5 +1,5 @@
 {
-  "geode": "6.2.0",
+  "geode": "5.11.2",
   "gd": {
     "win": "2.2081"
   },
@@ -11,7 +11,10 @@
   "links": {
     "source": "https://github.com/theogitty/gd-level-archive"
   },
-  "tags": ["utility", "online"],
+  "tags": [
+    "utility",
+    "online"
+  ],
   "settings": {
     "enable-sync": {
       "type": "bool",
