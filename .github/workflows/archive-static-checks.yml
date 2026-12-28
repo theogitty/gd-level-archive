@@ -15,6 +15,8 @@ on:
       - "scripts/**"
       - "home-worker/**"
       - "index.html"
+      - "supabase/functions/**"
+      - "supabase/migrations/**"
       - ".github/workflows/archive-static-checks.yml"
   workflow_dispatch:
 permissions:

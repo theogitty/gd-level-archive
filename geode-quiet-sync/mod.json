@@ -1,0 +1,23 @@
+{
+  "geode": "6.2.0",
+  "gd": {
+    "win": "2.2081"
+  },
+  "id": "theogitty.gdla-quiet-sync",
+  "name": "GDLA Quiet Sync",
+  "version": "v0.1.0",
+  "developer": "theogitty",
+  "description": "Optionally fills missing GD Level Archive data while the main menu is open.",
+  "links": {
+    "source": "https://github.com/theogitty/gd-level-archive"
+  },
+  "tags": ["utility", "online"],
+  "settings": {
+    "enable-sync": {
+      "type": "bool",
+      "name": "Enable GDLA background sync",
+      "description": "When enabled, this mod requests missing archive entries and sends validated official level downloads to GD Level Archive. It runs only while the main menu is open.",
+      "default": false
+    }
+  }
+}

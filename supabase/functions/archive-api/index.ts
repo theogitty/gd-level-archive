@@ -1086,6 +1086,107 @@ Deno.serve(async(req)=>{
    return reply({ok:true,imported:true,id,decodedBytes:decoded.bytes.byteLength,source:"boomlings-official",message:"Verified playable data saved. The existing hourly uploader will handle archival."});
   }catch(e){console.error("acquisition import",e);return reply({ok:false,error:"Playable level import failed: "+String((e as any)?.message||e).slice(0,240)},422)}
  }
+ if(path.endsWith("/levels/mod/claim")){
+  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+  try{
+   if(!await publicRateAllowed(req))return reply({ok:false,error:"GDLA mod claim rate limit reached. Try again shortly."},429);
+   const raw=await req.text();
+   if(raw.length>2048)return reply({error:"Claim request is too large."},413);
+   if(raw.trim()){
+    let input:any;try{input=JSON.parse(raw)}catch{return reply({error:"Invalid JSON claim request."},400)}
+    if(input.clientVersion!==undefined&&String(input.clientVersion).length>40)return reply({error:"Invalid mod client version."},400);
+   }
+   const tokenBytes=new Uint8Array(32);
+   crypto.getRandomValues(tokenBytes);
+   const claimToken=[...tokenBytes].map(value=>value.toString(16).padStart(2,"0")).join("");
+   const tokenHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(claimToken)));
+   const now=Date.now();
+   const {data,error}=await db.rpc("gdla_claim_missing_level",{
+    p_token_hash:tokenHash,p_now:now,p_expires_at:now+5*60*1000
+   });
+   if(error)throw error;
+   if(!data)return reply({ok:true,available:false});
+   return reply({
+    ok:true,available:true,
+    claimId:String(data.claimId||""),
+    levelId:String(data.levelId||""),
+    title:String(data.title||""),
+    expiresAt:Number(data.expiresAt||0),
+    claimToken
+   });
+  }catch(e){console.error("GDLA mod claim",e);return reply({ok:false,error:"Could not claim a missing playable level: "+String((e as any)?.message||e).slice(0,200)},503)}
+ }
+ if(path.endsWith("/levels/mod/release")){
+  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+  try{
+   if(!await publicRateAllowed(req))return reply({ok:false,error:"GDLA mod release rate limit reached. Try again shortly."},429);
+   const raw=await req.text();
+   if(raw.length>8192)return reply({error:"Claim release request is too large."},413);
+   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON release request."},400)}
+   const claimId=String(body.claimId||"");
+   const claimToken=String(body.claimToken||"").toLowerCase();
+   const outcome=String(body.outcome||"");
+   const detail=String(body.detail||"").slice(0,300);
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claimId))return reply({error:"Invalid claim ID."},400);
+   if(!/^[a-f0-9]{64}$/.test(claimToken))return reply({error:"Invalid claim token."},400);
+   if(outcome!=="defer"&&outcome!=="unavailable")return reply({error:"Outcome must be defer or unavailable."},400);
+   const tokenHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(claimToken)));
+   const {data,error}=await db.rpc("gdla_release_mod_claim",{
+    p_claim_id:claimId,p_token_hash:tokenHash,p_now:Date.now(),p_outcome:outcome,p_detail:detail
+   });
+   if(error)throw error;
+   if(data!==true)return reply({ok:false,error:"Claim is invalid, expired, or already completed."},409);
+   return reply({ok:true,released:true,outcome});
+  }catch(e){console.error("GDLA mod release",e);return reply({ok:false,error:"Could not release the GDLA mod claim: "+String((e as any)?.message||e).slice(0,200)},503)}
+ }
+ if(path.endsWith("/levels/mod/import")){
+  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
+  try{
+   if(!await publicRateAllowed(req))return reply({ok:false,error:"GDLA mod import rate limit reached. Try again shortly."},429);
+   const raw=await req.text();
+   if(raw.length>20_000_000)return reply({error:"Compressed level import exceeds the 20 MB request limit."},413);
+   let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid JSON import request."},400)}
+   const claimId=String(body.claimId||"");
+   const claimToken=String(body.claimToken||"").toLowerCase();
+   const id=String(body.id||"");
+   const reportedId=String(body.reportedLevelId||"");
+   const encoded=typeof body.encodedLevelString==="string"?body.encodedLevelString:"";
+   const suppliedHash=String(body.hash1||"").toLowerCase();
+   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(claimId))return reply({error:"Invalid claim ID."},400);
+   if(!/^[a-f0-9]{64}$/.test(claimToken))return reply({error:"Invalid claim token."},400);
+   if(!/^[0-9]{1,12}$/.test(id)||reportedId!==id)return reply({error:"Requested and returned level IDs do not match."},400);
+   if(encoded.length<10||encoded.length>16_000_000)return reply({error:"Boomlings playable level data is missing or exceeds the 16 MB limit."},400);
+   if(!/^[a-f0-9]{40}$/.test(suppliedHash))return reply({error:"The Boomlings integrity hash is missing or malformed."},400);
+   const expectedHash=hexDigest(await crypto.subtle.digest("SHA-1",new TextEncoder().encode(boomlingsHash1(encoded))));
+   if(expectedHash!==suppliedHash)return reply({error:"Boomlings hash1 verification failed on the archive server."},422);
+   const decoded=await decodeBoomlingsGzip(encoded);
+   const tokenHash=hexDigest(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(claimToken)));
+   const levelDigest=hexDigest(await crypto.subtle.digest("SHA-256",decoded.bytes));
+   const metadata={
+    dataAcquisition:{
+     source:"boomlings-official",
+     endpoint:"downloadGJLevel22.php",
+     client:"GDLA Quiet Sync",
+     gameVersion:22,
+     binaryVersion:51,
+     countIncrementRequested:false,
+     retrievedAt:new Date().toISOString(),
+     responseHash1:suppliedHash,
+     levelDataSha256:levelDigest,
+     validation:"single-use-claim, requested-id, gzip, UTF-8, structure, server hash1"
+    }
+   };
+   const {data,error}=await db.rpc("gdla_import_mod_claimed_level",{
+    p_claim_id:claimId,p_token_hash:tokenHash,p_level_id:id,
+    p_level_data:decoded.levelData,p_metadata:metadata,p_now:Date.now()
+   });
+   if(error)throw error;
+   if(data!==true)return reply({ok:false,error:"Claim expired, was already used, or the queue row changed. No existing playable data was overwritten."},409);
+   return reply({ok:true,imported:true,id,decodedBytes:decoded.bytes.byteLength,source:"boomlings-official",message:"Verified playable data saved. The existing hourly uploader will handle archival."});
+  }catch(e){console.error("GDLA mod import",e);return reply({ok:false,error:"Playable level import failed: "+String((e as any)?.message||e).slice(0,240)},422)}
+ }
+
+
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
  try{
   const raw=await req.text();if(raw.length>8_000_000)return reply({error:"Request is too large."},413);
