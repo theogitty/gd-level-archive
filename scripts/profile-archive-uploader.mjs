@@ -4,6 +4,7 @@ import {
   formatProfileArchiveText, nextProfileVersion, profileIconFilename, profileVersionFilename,
   validateProfileSnapshot, validatePublicProfileIdentity
 } from "./profile-archive-utils.mjs";
+import { fetchBoomlingsUser } from "./boomlings-api.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -194,25 +195,12 @@ function buildSnapshot(row) {
   return { snapshot: { ...snapshot, iconManifest: manifest }, icons };
 }
 async function fetchCurrentPublicProfile(playerID) {
-  const response = await fetch("https://gdbrowser.com/api/profile/" + encodeURIComponent(playerID) + "?player=1", {
-    headers: { accept: "application/json", "user-agent": "GD-Level-Archive/1.0" },
-    signal: AbortSignal.timeout(25000)
-  });
-  const body = await response.text();
-  if (response.status === 404 || body.trim() === "-1") {
-    return { valid: false, reason: "The public profile no longer exists." };
-  }
-  if (!response.ok) {
-    throw new Error("GDBrowser profile validation returned HTTP " + response.status + ": " + body.slice(0, 180));
-  }
-  let profile;
-  try { profile = JSON.parse(body); }
-  catch { throw new Error("GDBrowser profile validation returned invalid JSON."); }
-  if (profile === -1 || profile === "-1" || profile?.error) {
-    return { valid: false, reason: "GDBrowser reports that this public profile does not exist." };
-  }
+  const profile = await fetchBoomlingsUser(playerID, { kind: "player" });
+  if (!profile) return { valid: false, reason: "The Geometry Dash server reports that this public profile does not exist." };
   const identity = validatePublicProfileIdentity(playerID, profile);
-  if (!identity.valid) return { valid: false, reason: "The public profile failed identity validation: " + identity.reason };
+  if (!identity.valid) {
+    return { valid: false, reason: "The official public profile failed identity validation: " + identity.reason };
+  }
   return { valid: true, profile, username: identity.username };
 }
 async function uploadProfile(row) {
@@ -377,7 +365,13 @@ async function main() {
         failed += 1;
         const message = String(error?.message || error).slice(0, 900);
         try {
-          await updateProfile(playerID, { status: "failed", last_checked_at: Date.now(), last_error: message });
+          const transientUpstreamFailure =
+            /Boomlings .*HTTP (?:403|408|425|429|5\d\d)|fetch failed|network|timed? ?out|timeout/i.test(message);
+          await updateProfile(playerID, {
+            status: "failed",
+            last_checked_at: transientUpstreamFailure ? null : Date.now(),
+            last_error: message
+          });
         } catch (updateError) {
           console.error("Could not record profile failure " + playerID + ": " + String(updateError).slice(0, 200));
         }
