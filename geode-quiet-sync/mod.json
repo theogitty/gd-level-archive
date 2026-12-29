@@ -1,11 +1,11 @@
 {
-  "geode": "5.11.2",
+  "geode": "6.2.0",
   "gd": {
-    "win": "2.2081"
+    "win": "2.2091"
   },
   "id": "theogitty.gdla-quiet-sync",
   "name": "GDLA Quiet Sync",
-  "version": "v0.1.0",
+  "version": "v0.2.0",
   "developer": "theogitty",
   "description": "Optionally fills missing GD Level Archive data while the main menu is open.",
   "links": {

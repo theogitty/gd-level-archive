@@ -16,7 +16,7 @@ When **Enable GDLA background sync** is enabled, it checks the archive for one p
 
 ## Current compatibility
 
-The initial request profile is intentionally limited to **Windows / Geometry Dash 2.2081**, built against Geode SDK **5.11.2**. The project already verifies gameVersion 22, binaryVersion 51, and dvs 3 for that client profile. Other platforms and game versions must not be added until their request parameters and Geode builds have been verified.
+The supported target is **Windows / Geometry Dash 2.2091**, built against Geode SDK **6.2.0**. The official Boomlings endpoint documentation lists `gameVersion=22` and `binaryVersion=51` for 2.209/2.2091; `dvs=3` identifies Windows. The mod sends those values for its download request and remains Windows-only. Other platforms must not be added until their request parameters and Geode builds have been verified. See the [download endpoint parameters](https://boomlings.dev/endpoints/levels/downloadGJLevel22) and [server changelog](https://boomlings.dev/changelog).
 
 ## Build
 
