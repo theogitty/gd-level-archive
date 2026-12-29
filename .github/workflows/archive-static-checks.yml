@@ -6,6 +6,7 @@ on:
       - "scripts/**"
       - "home-worker/**"
       - "index.html"
+      - "mod-status.html"
       - "supabase/functions/**"
       - "supabase/migrations/**"
       - ".github/workflows/archive-static-checks.yml"
