@@ -496,14 +496,17 @@ async function processJob(job) {
         const freshPage = [];
         for (const level of rows) {
           if (current.seenLevelIds[level.id]) continue;
-          current.seenLevelIds[level.id] = true;
           freshPage.push(level);
         }
         if (!freshPage.length) {
-          addWarning(state, "GDBrowser repeated a page for " + profile.name + "; stopped to avoid cycling.");
+          addWarning(state, "The profile search repeated a page for " + profile.name + "; stopped to avoid cycling.");
           finishCurrentProfile(state);
         } else {
+          // Commit deduplication state only after reconciliation succeeds.
+          // Otherwise a transient DB/Archive failure would make the retry look
+          // like a repeated page and silently discard the unprocessed levels.
           await reconcileBatch(job, state, freshPage);
+          for (const level of freshPage) current.seenLevelIds[level.id] = true;
           current.pagesFetched++;
           current.page++;
           current.levelsFound += freshPage.length;
