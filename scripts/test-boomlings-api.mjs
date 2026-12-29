@@ -26,7 +26,7 @@ assert.equal(detailedUser.jetpack, "1");
 assert.equal(detailedUser.commentHistory, "all");
 
 const levelRaw =
-  "1:10565740:2:Bloodbath:3:VGhhbmtz:5:3:6:4993756:8:10:9:50:10:44138442:12:0:13:21:14:2375318:15:3:17:1:18:10:31:0:35:467339:38:1:39:10:42:0:43:6:45:24746#4993756:Riot:37415##4:0:10#hash";
+  "1:10565740:2:Bloodbath:3:VGhhbmtz:5:3:6:4993756:8:10:9:50:10:44138442:12:0:13:21:14:2375318:15:3:17:1:18:10:31:0:35:467339:38:1:39:10:42:0:43:6:45:24746:62:1700000000#4993756:Riot:37415##4:0:10#hash";
 const levelPage = parseBoomlingsLevelPage(levelRaw);
 assert.equal(levelPage.rows.length, 1);
 assert.equal(levelPage.rows[0].id, "10565740");
@@ -36,12 +36,22 @@ assert.equal(levelPage.rows[0].author, "Riot");
 assert.equal(levelPage.rows[0].difficulty, "Extreme Demon");
 assert.equal(levelPage.rows[0].customSong, "467339");
 assert.equal(levelPage.rows[0].verifiedCoins, true);
+assert.equal(levelPage.rows[0].gameVersion, "2.1");
+assert.equal(levelPage.rows[0].uploadDate, new Date(1700000000 * 1000).toISOString());
 assert.equal(levelPage.total, 4);
 assert.equal(levelPage.hasMore, true);
 const unratedPage = parseBoomlingsLevelPage(
   "1:123:2:Unrated test:5:1:6:123:8:0:9:50:10:0:13:22:14:0:15:0:17::18:0#123:Test:456##1:0:10#hash"
 );
 assert.equal(unratedPage.rows[0].difficulty, "Unrated");
+const legacyVersionPage = parseBoomlingsLevelPage(
+  "1:124:2:Legacy version:5:1:6:123:8:10:9:20:10:0:13:3:14:0:15:0:17::18:0#123:Test:456##1:0:10#hash"
+);
+assert.equal(legacyVersionPage.rows[0].gameVersion, "1.2");
+const version17Page = parseBoomlingsLevelPage(
+  "1:125:2:Legacy 1.7:5:1:6:123:8:10:9:20:10:0:13:10:14:0:15:0:17::18:0#123:Test:456##1:0:10#hash"
+);
+assert.equal(version17Page.rows[0].gameVersion, "1.7");
 assert.equal(parseBoomlingsLevelPage("-1").rows.length, 0);
 
 const historyPage = parseBoomlingsCommentPage(
