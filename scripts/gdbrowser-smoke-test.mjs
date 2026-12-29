@@ -18,7 +18,7 @@ async function gdbJson(path) {
   const body = await response.text();
   if (!response.ok) {
     throw new Error("GDBrowser returned HTTP " + response.status +
-      (body.trim() ? ": " + body.replace(/\\s+/g, " ").trim().slice(0, 160) : "."));
+      (body.trim() ? ": " + body.replace(/\s+/g, " ").trim().slice(0, 160) : "."));
   }
   let data;
   try { data = JSON.parse(body); }
