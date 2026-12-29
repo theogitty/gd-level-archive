@@ -5,7 +5,7 @@
   },
   "id": "theogitty.gdla-quiet-sync",
   "name": "GDLA Quiet Sync",
-  "version": "v0.2.0",
+  "version": "v0.3.0",
   "developer": "theogitty",
   "description": "Optionally fills missing GD Level Archive data while the main menu is open.",
   "links": {
@@ -21,6 +21,11 @@
       "name": "Enable GDLA background sync",
       "description": "When enabled, this mod requests missing archive entries and sends validated official level downloads to GD Level Archive. It runs only while the main menu is open.",
       "default": false
+    },
+    "status-button": {
+      "type": "custom:gdla-status-button",
+      "name": "Import Status",
+      "description": "Open the public GDLA Quiet Sync dashboard to view successful mod imports and the latest imported level."
     }
   }
 }
