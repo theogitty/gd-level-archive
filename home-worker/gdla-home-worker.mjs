@@ -1,5 +1,5 @@
-// GDLA home worker: read-only queue/Archive.org diagnostics with optional reuse of the
-// existing, guarded hourly uploader. Requires Node.js 22; no third-party packages.
+// GDLA home worker: optional local metadata-job processing plus Archive diagnostics
+// and the existing guarded hourly uploader. Requires Node.js 22; no third-party packages.
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -43,6 +43,15 @@ export function parseEnvText(source) {
     values[key] = value;
   }
   return values;
+}
+
+export function parseBooleanFlag(value, fallback = false) {
+  if (value === undefined || value === null || String(value).trim() === "") return fallback;
+  if (typeof value === "boolean") return value;
+  const normalized = String(value).trim().toLowerCase();
+  if (["true", "1", "yes", "on"].includes(normalized)) return true;
+  if (["false", "0", "no", "off"].includes(normalized)) return false;
+  throw new Error("Expected a boolean setting, received: " + String(value));
 }
 
 export function selectEligiblePending(rows, now = Date.now()) {
@@ -102,15 +111,22 @@ async function loadEnvironment() {
   const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   const iaAccessKey = process.env.IA_S3_ACCESS_KEY || "";
   const iaSecretKey = process.env.IA_S3_SECRET_KEY || "";
-  if (!supabaseUrl || !supabaseKey || !iaAccessKey) {
-    throw new Error("Set SUPABASE_URL, SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY), and IA_S3_ACCESS_KEY in home-worker/.env.");
+  const discoveryEnabled = parseBooleanFlag(process.env.GDLA_HOME_WORKER_DISCOVERY_ENABLED, false);
+  const uploadEnabled = parseBooleanFlag(process.env.GDLA_HOME_WORKER_UPLOAD_ENABLED, false);
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error("Set SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) in home-worker/.env.");
+  }
+  if (!discoveryEnabled && !iaAccessKey) {
+    throw new Error("Set IA_S3_ACCESS_KEY for Archive diagnostics, or enable GDLA_HOME_WORKER_DISCOVERY_ENABLED=true for metadata-only discovery.");
+  }
+  if (uploadEnabled && (!iaAccessKey || !iaSecretKey)) {
+    throw new Error("Uploads are enabled, but IA_S3_ACCESS_KEY and IA_S3_SECRET_KEY are required.");
   }
   let parsedUrl;
   try { parsedUrl = new URL(supabaseUrl); } catch { throw new Error("SUPABASE_URL is not a valid URL."); }
   if (!["https:", "http:"].includes(parsedUrl.protocol)) throw new Error("SUPABASE_URL must use HTTP or HTTPS.");
 
-  const uploadEnabled = String(process.env.GDLA_HOME_WORKER_UPLOAD_ENABLED || "false").toLowerCase() === "true";
-  if (uploadEnabled && !iaSecretKey) throw new Error("Uploads are enabled, but IA_S3_SECRET_KEY is missing from home-worker/.env.");
+
   const pollSeconds = Number(process.env.GDLA_HOME_WORKER_POLL_SECONDS || 300);
   if (!Number.isInteger(pollSeconds) || pollSeconds < 60 || pollSeconds > 3600) {
     throw new Error("GDLA_HOME_WORKER_POLL_SECONDS must be an integer from 60 to 3600.");
@@ -119,7 +135,10 @@ async function loadEnvironment() {
   if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 365) {
     throw new Error("GDLA_HOME_WORKER_LOG_RETENTION_DAYS must be an integer from 1 to 365.");
   }
-  return { supabaseUrl, supabaseKey, iaAccessKey, iaSecretKey, uploadEnabled, pollSeconds, retentionDays };
+  return {
+    supabaseUrl, supabaseKey, iaAccessKey, iaSecretKey,
+    discoveryEnabled, uploadEnabled, pollSeconds, retentionDays
+  };
 }
 
 function acquireLocalLock() {
@@ -259,7 +278,7 @@ async function writeHeartbeat(details) {
   await rename(tempPath, HEARTBEAT_PATH);
 }
 
-function streamChildOutput(stream, streamName) {
+function streamChildOutput(stream, streamName, eventPrefix = "UPLOADER") {
   let buffer = "";
   stream.setEncoding("utf8");
   stream.on("data", (chunk) => {
@@ -267,11 +286,11 @@ function streamChildOutput(stream, streamName) {
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() || "";
     for (const line of lines) {
-      if (line.trim()) void log("UPLOADER_" + streamName, { line: redact(line, secretsFromEnv()) });
+      if (line.trim()) void log(eventPrefix + "_" + streamName, { line: redact(line, secretsFromEnv()) });
     }
   });
   stream.on("end", () => {
-    if (buffer.trim()) void log("UPLOADER_" + streamName, { line: redact(buffer, secretsFromEnv()) });
+    if (buffer.trim()) void log(eventPrefix + "_" + streamName, { line: redact(buffer, secretsFromEnv()) });
   });
 }
 
@@ -303,7 +322,91 @@ function startExistingUploader(currentHour) {
   return true;
 }
 
+async function runLocalDiscoveryWorker(scriptName, label) {
+  const allowedScripts = new Set([
+    "level-submission-worker.mjs",
+    "branch-scan-worker.mjs"
+  ]);
+  if (!allowedScripts.has(scriptName)) throw new Error("Unsupported local discovery worker script.");
+  const scriptPath = join(REPO_ROOT, "scripts", scriptName);
+  const childEnv = { ...process.env, WORKER_COUNT: "1" };
+  await log("LOCAL_DISCOVERY_WORKER_STARTING", {
+    label, script: "scripts/" + scriptName,
+    coordination: "Supabase atomic gdla_claim_archive_job lease"
+  });
+
+  const result = await new Promise((resolveResult) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolveResult(value);
+    };
+    const child = spawn(process.execPath, [scriptPath], {
+      cwd: REPO_ROOT, env: childEnv,
+      stdio: ["ignore", "pipe", "pipe"], windowsHide: true
+    });
+    const prefix = "DISCOVERY_" + label.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    streamChildOutput(child.stdout, "STDOUT", prefix);
+    streamChildOutput(child.stderr, "STDERR", prefix);
+    child.on("error", (error) => finish({
+      status: "error", exitCode: null,
+      error: String(error?.message || error).slice(0, 400)
+    }));
+    child.on("close", (code, signal) => finish({
+      status: code === 0 ? "completed" : "failed",
+      exitCode: code,
+      signal: signal || null
+    }));
+  });
+
+  await log("LOCAL_DISCOVERY_WORKER_FINISHED", { label, script: scriptName, ...result },
+    result.status === "completed" ? "INFO" : "WARN");
+  return { label, script: scriptName, ...result };
+}
+
+async function runLocalDiscoveryWorkers() {
+  const results = [];
+  // Run sequentially. The Boomlings request pacer is process-local, so separate
+  // worker processes must not overlap their outbound Geometry Dash requests.
+  results.push(await runLocalDiscoveryWorker(
+    "level-submission-worker.mjs", "id-profile-submission"
+  ));
+  results.push(await runLocalDiscoveryWorker(
+    "branch-scan-worker.mjs", "branch-scan"
+  ));
+  return results;
+}
+
 async function runCycle(config) {
+  const discoveryResults = config.discoveryEnabled
+    ? await runLocalDiscoveryWorkers()
+    : [];
+  if (config.discoveryEnabled) {
+    await log("LOCAL_DISCOVERY_CYCLE_FINISHED", {
+      workers: discoveryResults,
+      note: "The local workers use the same atomic Supabase job claims as GitHub Actions."
+    });
+  }
+
+  // Metadata-only mode does not need Internet Archive credentials and never
+  // starts the playable-data uploader.
+  if (!config.iaAccessKey) {
+    await log("ARCHIVE_DIAGNOSTICS_SKIPPED", {
+      reason: "discovery-only mode; IA_S3_ACCESS_KEY is not configured",
+      uploadEnabled: config.uploadEnabled
+    });
+    await writeHeartbeat({
+      status: "discovery-only",
+      discoveryEnabled: config.discoveryEnabled,
+      discoveryWorkers: discoveryResults,
+      archive: null,
+      uploadEnabled: config.uploadEnabled,
+      uploadRunning: !!uploadChild
+    });
+    return;
+  }
+
   const now = Date.now();
   const rows = await fetchPendingWithPlayableData(config);
   const selected = selectEligiblePending(rows, now);
@@ -322,6 +425,7 @@ async function runCycle(config) {
     });
     await writeHeartbeat({
       status: "idle", queue: queueInfo, archive: null,
+      discoveryEnabled: config.discoveryEnabled, discoveryWorkers: discoveryResults,
       uploadEnabled: config.uploadEnabled, uploadRunning: !!uploadChild
     });
     return;
@@ -331,7 +435,9 @@ async function runCycle(config) {
   await log("INTERNET_ARCHIVE_LIMIT_CHECK", archive, archive.acceptsUploads ? "INFO" : "WARN");
   await writeHeartbeat({
     status: archive.acceptsUploads ? "archive-accepting" : "archive-blocked",
-    queue: queueInfo, archive, uploadEnabled: config.uploadEnabled, uploadRunning: !!uploadChild
+    queue: queueInfo, archive,
+    discoveryEnabled: config.discoveryEnabled, discoveryWorkers: discoveryResults,
+    uploadEnabled: config.uploadEnabled, uploadRunning: !!uploadChild
   });
 
   if (!archive.acceptsUploads) {
@@ -368,9 +474,12 @@ async function main() {
 
   try {
     await log("HOME_WORKER_STARTED", {
-      version: 1, repoRoot: REPO_ROOT, pollSeconds: config.pollSeconds,
+      version: 2, repoRoot: REPO_ROOT, pollSeconds: config.pollSeconds,
+      discoveryEnabled: config.discoveryEnabled,
       uploadEnabled: config.uploadEnabled, mode: once ? "once" : "continuous",
-      note: "Diagnostics do not modify Supabase rows."
+      note: config.discoveryEnabled
+        ? "Metadata jobs are processed via Supabase atomic claims; Archive uploads remain controlled separately."
+        : "Diagnostics do not modify Supabase rows."
     });
     do {
       try {
@@ -379,6 +488,7 @@ async function main() {
         await log("CYCLE_ERROR", { error: redact(error?.stack || error?.message || error, secretsFromEnv()) }, "ERROR");
         await writeHeartbeat({
           status: "error", error: redact(error?.message || error, secretsFromEnv()),
+          discoveryEnabled: config.discoveryEnabled,
           uploadEnabled: config.uploadEnabled, uploadRunning: !!uploadChild
         }).catch(() => {});
       }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseEnvText, selectEligiblePending } from "./gdla-home-worker.mjs";
+import { parseBooleanFlag, parseEnvText, selectEligiblePending } from "./gdla-home-worker.mjs";
 
 const parsed = parseEnvText([
   "# comment",
@@ -16,6 +16,14 @@ assert.equal(parsed.IA_NOTE, "value with spaces");
 assert.equal(parsed.GDLA_HOME_WORKER_UPLOAD_ENABLED, "false");
 assert.equal(parsed.IGNORED, "value");
 
+assert.equal(parseBooleanFlag("true"), true);
+assert.equal(parseBooleanFlag("YES"), true);
+assert.equal(parseBooleanFlag("1"), true);
+assert.equal(parseBooleanFlag("false"), false);
+assert.equal(parseBooleanFlag("off"), false);
+assert.equal(parseBooleanFlag(undefined, true), true);
+assert.throws(() => parseBooleanFlag("sometimes"), /Expected a boolean setting/);
+
 const now = 50_000_000;
 const sixHours = 6 * 60 * 60 * 1000;
 const rows = [
@@ -28,5 +36,5 @@ const eligible = selectEligiblePending(rows, now);
 assert.deepEqual(eligible.map((row) => row.level_id), ["never-checked", "high-likes", "low-likes"]);
 assert.equal(selectEligiblePending([], now).length, 0);
 
-console.log("PASS: home-worker env parsing");
+console.log("PASS: home-worker env and boolean parsing");
 console.log("PASS: six-hour queue cooldown and ordering");
