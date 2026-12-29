@@ -1,4 +1,4 @@
-name: Geometry Dash official API smoke test
+name: Geometry Dash metadata source smoke test
 
 on:
   workflow_dispatch:
@@ -15,9 +15,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check official API helper syntax
+      - name: Check metadata source smoke-test syntax
         run: |
           node --check scripts/boomlings-api.mjs
           node --check scripts/gdbrowser-smoke-test.mjs
-      - name: Test public Geometry Dash user and level endpoints
+      - name: Test official and fallback public metadata sources
         run: node scripts/gdbrowser-smoke-test.mjs
