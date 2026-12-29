@@ -322,7 +322,91 @@ function startExistingUploader(currentHour) {
   return true;
 }
 
+async function runLocalDiscoveryWorker(scriptName, label) {
+  const allowedScripts = new Set([
+    "level-submission-worker.mjs",
+    "branch-scan-worker.mjs"
+  ]);
+  if (!allowedScripts.has(scriptName)) throw new Error("Unsupported local discovery worker script.");
+  const scriptPath = join(REPO_ROOT, "scripts", scriptName);
+  const childEnv = { ...process.env, WORKER_COUNT: "1" };
+  await log("LOCAL_DISCOVERY_WORKER_STARTING", {
+    label, script: "scripts/" + scriptName,
+    coordination: "Supabase atomic gdla_claim_archive_job lease"
+  });
+
+  const result = await new Promise((resolveResult) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      resolveResult(value);
+    };
+    const child = spawn(process.execPath, [scriptPath], {
+      cwd: REPO_ROOT, env: childEnv,
+      stdio: ["ignore", "pipe", "pipe"], windowsHide: true
+    });
+    const prefix = "DISCOVERY_" + label.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    streamChildOutput(child.stdout, "STDOUT", prefix);
+    streamChildOutput(child.stderr, "STDERR", prefix);
+    child.on("error", (error) => finish({
+      status: "error", exitCode: null,
+      error: String(error?.message || error).slice(0, 400)
+    }));
+    child.on("close", (code, signal) => finish({
+      status: code === 0 ? "completed" : "failed",
+      exitCode: code,
+      signal: signal || null
+    }));
+  });
+
+  await log("LOCAL_DISCOVERY_WORKER_FINISHED", { label, script: scriptName, ...result },
+    result.status === "completed" ? "INFO" : "WARN");
+  return { label, script: scriptName, ...result };
+}
+
+async function runLocalDiscoveryWorkers() {
+  const results = [];
+  // Run sequentially. The Boomlings request pacer is process-local, so separate
+  // worker processes must not overlap their outbound Geometry Dash requests.
+  results.push(await runLocalDiscoveryWorker(
+    "level-submission-worker.mjs", "id-profile-submission"
+  ));
+  results.push(await runLocalDiscoveryWorker(
+    "branch-scan-worker.mjs", "branch-scan"
+  ));
+  return results;
+}
+
 async function runCycle(config) {
+  const discoveryResults = config.discoveryEnabled
+    ? await runLocalDiscoveryWorkers()
+    : [];
+  if (config.discoveryEnabled) {
+    await log("LOCAL_DISCOVERY_CYCLE_FINISHED", {
+      workers: discoveryResults,
+      note: "The local workers use the same atomic Supabase job claims as GitHub Actions."
+    });
+  }
+
+  // Metadata-only mode does not need Internet Archive credentials and never
+  // starts the playable-data uploader.
+  if (!config.iaAccessKey) {
+    await log("ARCHIVE_DIAGNOSTICS_SKIPPED", {
+      reason: "discovery-only mode; IA_S3_ACCESS_KEY is not configured",
+      uploadEnabled: config.uploadEnabled
+    });
+    await writeHeartbeat({
+      status: "discovery-only",
+      discoveryEnabled: config.discoveryEnabled,
+      discoveryWorkers: discoveryResults,
+      archive: null,
+      uploadEnabled: config.uploadEnabled,
+      uploadRunning: !!uploadChild
+    });
+    return;
+  }
+
   const now = Date.now();
   const rows = await fetchPendingWithPlayableData(config);
   const selected = selectEligiblePending(rows, now);
@@ -341,6 +425,7 @@ async function runCycle(config) {
     });
     await writeHeartbeat({
       status: "idle", queue: queueInfo, archive: null,
+      discoveryEnabled: config.discoveryEnabled, discoveryWorkers: discoveryResults,
       uploadEnabled: config.uploadEnabled, uploadRunning: !!uploadChild
     });
     return;
@@ -350,7 +435,9 @@ async function runCycle(config) {
   await log("INTERNET_ARCHIVE_LIMIT_CHECK", archive, archive.acceptsUploads ? "INFO" : "WARN");
   await writeHeartbeat({
     status: archive.acceptsUploads ? "archive-accepting" : "archive-blocked",
-    queue: queueInfo, archive, uploadEnabled: config.uploadEnabled, uploadRunning: !!uploadChild
+    queue: queueInfo, archive,
+    discoveryEnabled: config.discoveryEnabled, discoveryWorkers: discoveryResults,
+    uploadEnabled: config.uploadEnabled, uploadRunning: !!uploadChild
   });
 
   if (!archive.acceptsUploads) {
@@ -387,9 +474,12 @@ async function main() {
 
   try {
     await log("HOME_WORKER_STARTED", {
-      version: 1, repoRoot: REPO_ROOT, pollSeconds: config.pollSeconds,
+      version: 2, repoRoot: REPO_ROOT, pollSeconds: config.pollSeconds,
+      discoveryEnabled: config.discoveryEnabled,
       uploadEnabled: config.uploadEnabled, mode: once ? "once" : "continuous",
-      note: "Diagnostics do not modify Supabase rows."
+      note: config.discoveryEnabled
+        ? "Metadata jobs are processed via Supabase atomic claims; Archive uploads remain controlled separately."
+        : "Diagnostics do not modify Supabase rows."
     });
     do {
       try {
@@ -398,6 +488,7 @@ async function main() {
         await log("CYCLE_ERROR", { error: redact(error?.stack || error?.message || error, secretsFromEnv()) }, "ERROR");
         await writeHeartbeat({
           status: "error", error: redact(error?.message || error, secretsFromEnv()),
+          discoveryEnabled: config.discoveryEnabled,
           uploadEnabled: config.uploadEnabled, uploadRunning: !!uploadChild
         }).catch(() => {});
       }
