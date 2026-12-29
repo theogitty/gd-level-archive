@@ -168,6 +168,7 @@ function normalizeLevelFields(fields, creators) {
     name: String(fields["2"] || ""),
     title: String(fields["2"] || ""),
     description: decodeBase64(fields["3"]),
+    likes: Number(fields["14"] || 0),
     author: String(creator?.username || ""),
     playerID,
     accountID: String(creator?.accountID || ""),
