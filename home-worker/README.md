@@ -10,7 +10,7 @@ It has three independent capabilities:
 
 Local metadata discovery uses the same atomic `gdla_claim_archive_job` Supabase RPC as GitHub Actions. A local worker and a hosted worker therefore cannot claim the same active job. The home worker runs the ID/profile and branch-scan scripts sequentially so their process-local Geometry Dash request pacers do not overlap.
 
-**The live GitHub-hosted API check currently returns HTTP 403 / Cloudflare error 1005 from Boomlings.** Run the public API smoke test on this PC before enabling local discovery. This does not bypass the block: it tests whether the official public API is reachable from the ordinary network connection used by the local worker. If it is also blocked locally, the worker will preserve jobs for retry but cannot resolve profiles until Geometry Dash permits requests from that network.
+**GitHub-hosted runners currently receive HTTP 403 / Cloudflare error 1005 from Boomlings and GDBrowser.** Run the metadata-source smoke test on this PC before enabling local discovery. It tests both real sources used by the workers: official Boomlings first and GDBrowser as a fallback. Either source being reachable is enough for local discovery to make progress. If both are blocked locally, the worker will preserve jobs for retry but cannot resolve profiles until Geometry Dash permits requests from that network.
 
 The existing uploader has a shared hourly_runs.hour_slot lock in Supabase. GitHub Actions and the laptop therefore cannot both process the same UTC hour slot. Whichever process claims the slot first wins; the other exits without duplicating that hour's batch.
 
@@ -63,7 +63,7 @@ First check whether this PC can reach the official public Geometry Dash API:
 node .\scripts\gdbrowser-smoke-test.mjs
 ~~~
 
-A successful check prints `BOOMLINGS_SMOKE_TEST_PASSED` and confirms that this connection can resolve a public user, list that user's levels, and fetch one level by ID. The same test currently fails on GitHub-hosted runners with HTTP 403 / Cloudflare error 1005. If it also returns 403 / 1005 from this PC, local processing cannot complete yet; leave discovery disabled and wait for an allowed upstream route. Do not configure proxies or attempt to bypass Cloudflare challenges.
+A successful check prints `GDLA_METADATA_SOURCE_SMOKE_PASSED` and reports each source separately. It checks user lookup, creator-level search, and a level lookup through both Boomlings and GDBrowser. Either source being reachable is sufficient because the worker tries Boomlings first and falls back to GDBrowser. The GitHub-hosted runner currently receives HTTP 403 / Cloudflare error 1005. If both sources are blocked from this PC too, leave discovery disabled until one is accessible; do not configure proxies or attempt to bypass Cloudflare challenges.
 
 For metadata-only discovery, fill in only `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) in `home-worker/.env`. Then set:
 
