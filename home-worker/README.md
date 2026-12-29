@@ -43,14 +43,15 @@ notepad .\home-worker\.env
 Fill these values locally:
 
 - SUPABASE_URL: the project's Supabase URL.
-- SUPABASE_SECRET_KEY: the Supabase secret key used by the hourly uploader. If the project still uses the legacy service-role JWT, put it in SUPABASE_SERVICE_ROLE_KEY instead.
-- IA_S3_ACCESS_KEY and IA_S3_SECRET_KEY: the Internet Archive S3 credentials already used by the hosted uploader.
+- SUPABASE_SECRET_KEY: the Supabase secret API key. If the project still uses the legacy service-role JWT, put it in SUPABASE_SERVICE_ROLE_KEY instead.
+- IA_S3_ACCESS_KEY and IA_S3_SECRET_KEY: optional; only needed for Archive diagnostics and the guarded uploader. They are not needed for metadata-only discovery.
 
 Do not paste any of these values into chat, commit .env, or share it. The nested .gitignore excludes .env, logs and state files.
 
-Leave this line as false for the first test:
+Leave both feature flags disabled for the first test:
 
 ~~~text
+GDLA_HOME_WORKER_DISCOVERY_ENABLED=false
 GDLA_HOME_WORKER_UPLOAD_ENABLED=false
 ~~~
 
@@ -102,7 +103,7 @@ node .\home-worker\gdla-home-worker.mjs --once
 
 The logs record the selected level IDs, Archive.org's limit status, and whether uploads remain disabled.
 
-## 4. Enable unattended operation
+## 5. Enable unattended Archive uploading
 
 Only after the one-shot test looks correct, decide whether to let the laptop attempt uploads automatically.
 
@@ -152,7 +153,8 @@ Removing the task does not delete your local .env, logs or worker data.
 
 - Logs: home-worker\logs\
 - Latest heartbeat: home-worker\data\heartbeat.json
-- Queue details: search the logs for QUEUE_SNAPSHOT.
+- Local metadata work: search the logs for LOCAL_DISCOVERY_WORKER_FINISHED and DISCOVERY_* output records.
+- Playable-data queue details: search the logs for QUEUE_SNAPSHOT.
 - Archive.org status: search for INTERNET_ARCHIVE_LIMIT_CHECK.
 - Actual upload outcome: look for VERSION_UPLOADED, NO_CHANGES, or UPLOADER_BATCH_PAUSED in the local log records.
 
@@ -164,4 +166,4 @@ The log file rotates daily and older logs are removed after the configured reten
 - Use the existing GitHub secrets as the source for the local values, but copy them directly from your password manager or provider dashboard. Never reveal them in terminal screenshots or support messages.
 - The laptop must stay awake and connected. If Wi-Fi drops, the next cycle retries after connectivity returns.
 - GitHub Actions remains enabled. The Supabase hourly slot lock prevents duplicate hourly processing, but only one of GitHub or the laptop will own a given UTC hour.
-- The first version deliberately does not download additional Geometry Dash levels or modify archive records. It focuses on queue visibility and the existing, verified upload path.
+- Local metadata discovery updates durable job progress and can add level metadata rows to Supabase; it does not download playable level strings or upload to Internet Archive. Playable-data acquisition and Archive uploads remain separate, controlled workflows.
