@@ -38,6 +38,10 @@ assert.equal(levelPage.rows[0].customSong, "467339");
 assert.equal(levelPage.rows[0].verifiedCoins, true);
 assert.equal(levelPage.total, 4);
 assert.equal(levelPage.hasMore, true);
+const unratedPage = parseBoomlingsLevelPage(
+  "1:123:2:Unrated test:5:1:6:123:8:0:9:50:10:0:13:22:14:0:15:0:17::18:0#123:Test:456##1:0:10#hash"
+);
+assert.equal(unratedPage.rows[0].difficulty, "Unrated");
 assert.equal(parseBoomlingsLevelPage("-1").rows.length, 0);
 
 const historyPage = parseBoomlingsCommentPage(
