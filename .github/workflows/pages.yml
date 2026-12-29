@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - "index.html"
+      - "mod-status.html"
       - "scripts/check-html.mjs"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
