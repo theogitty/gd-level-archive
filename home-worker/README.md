@@ -2,14 +2,19 @@
 
 The home worker is a small Node.js 22 process for a permanently powered-on Windows laptop.
 
-It has two modes:
+It has three independent capabilities:
 
-- **Diagnostics (default):** reads pending Supabase rows that already contain playable data, applies the uploader's six-hour retry cooldown/order, records the selected level IDs locally, and checks the Internet Archive S3 upload-limit response. It does not write to Supabase or upload files.
+- **Local metadata discovery (opt-in):** claims saved ID/profile submissions and branch scans from Supabase, then runs the same repository worker scripts locally. This is useful when GitHub-hosted runners cannot reach Geometry Dash's public endpoints. It adds metadata only; it does not download playable level strings.
+- **Archive diagnostics:** reads pending Supabase rows that already contain playable data, applies the uploader's six-hour retry cooldown/order, records the selected level IDs locally, and checks the Internet Archive S3 upload-limit response. It does not write to Supabase or upload files.
 - **Optional guarded uploader:** when GDLA_HOME_WORKER_UPLOAD_ENABLED=true, and only after the Archive.org limit check says uploads are accepted, it starts the repository's existing scripts/hourly-uploader.mjs. It does not implement a second uploader.
+
+Local metadata discovery uses the same atomic `gdla_claim_archive_job` Supabase RPC as GitHub Actions. A local worker and a hosted worker therefore cannot claim the same active job. The home worker runs the ID/profile and branch-scan scripts sequentially so their process-local Geometry Dash request pacers do not overlap.
+
+**The live GitHub-hosted API check currently returns HTTP 403 / Cloudflare error 1005 from Boomlings.** Run the public API smoke test on this PC before enabling local discovery. This does not bypass the block: it tests whether the official public API is reachable from the ordinary network connection used by the local worker. If it is also blocked locally, the worker will preserve jobs for retry but cannot resolve profiles until Geometry Dash permits requests from that network.
 
 The existing uploader has a shared hourly_runs.hour_slot lock in Supabase. GitHub Actions and the laptop therefore cannot both process the same UTC hour slot. Whichever process claims the slot first wins; the other exits without duplicating that hour's batch.
 
-**This laptop does not bypass an Archive.org rationing restriction.** It may use a different network route and it can keep checking while online, but rationing_engaged is an Archive.org-side decision. The worker waits rather than bypassing that check.
+**This laptop does not bypass an Archive.org rationing restriction.** The worker waits rather than bypassing that check.
 
 ## Requirements
 
@@ -17,7 +22,8 @@ The existing uploader has a shared hourly_runs.hour_slot lock in Supabase. GitHu
 - Node.js 22 LTS or newer.
 - The repository checked out locally.
 - A stable Internet connection.
-- Values for the same Supabase and Internet Archive credentials already used by the hosted uploader.
+- A Supabase secret API key for local metadata discovery.
+- Internet Archive S3 credentials only when Archive diagnostics or the optional uploader are enabled.
 
 No npm packages or global dependencies are needed.
 
@@ -48,27 +54,53 @@ Leave this line as false for the first test:
 GDLA_HOME_WORKER_UPLOAD_ENABLED=false
 ~~~
 
-## 3. Run a read-only test
+## 3. Enable local metadata discovery (recommended for the current upstream block)
 
-In PowerShell, still at the repository root:
+First check whether this PC can reach the official public Geometry Dash API:
 
 ~~~powershell
-node --version
-node .\home-worker\tests.mjs
+node .\scripts\gdbrowser-smoke-test.mjs
+~~~
+
+A successful check prints `BOOMLINGS_SMOKE_TEST_PASSED` and confirms that this connection can resolve a public user, list that user's levels, and fetch one level by ID. The same test currently fails on GitHub-hosted runners with HTTP 403 / Cloudflare error 1005. If it also returns 403 / 1005 from this PC, local processing cannot complete yet; leave discovery disabled and wait for an allowed upstream route. Do not configure proxies or attempt to bypass Cloudflare challenges.
+
+For metadata-only discovery, fill in only `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`) in `home-worker/.env`. Then set:
+
+~~~text
+GDLA_HOME_WORKER_DISCOVERY_ENABLED=true
+GDLA_HOME_WORKER_UPLOAD_ENABLED=false
+GDLA_HOME_WORKER_POLL_SECONDS=60
+~~~
+
+No Internet Archive keys are required in this mode. This does not upload anything and does not fetch playable level strings. Each cycle runs one ID/profile submission worker and one branch-scan worker sequentially. Both claim jobs through Supabase's atomic claim function, so hosted and local workers cannot own the same active job at the same time.
+
+Run one cycle first:
+
+~~~powershell
 node .\home-worker\gdla-home-worker.mjs --once
 ~~~
 
-Node should report version 22 or newer. The test should print two PASS lines.
+Look for `LOCAL_DISCOVERY_WORKER_FINISHED` records in the console and in `home-worker\logs\`. The two worker results should report `completed`; a worker can also report that no job was waiting. The heartbeat is saved in `home-worker\data\heartbeat.json`.
 
-The one-shot diagnostic should print JSON log records. Look for:
+Once the one-shot run is healthy, start continuous processing:
 
-- QUEUE_SNAPSHOT: count and full list of eligible level IDs.
-- INTERNET_ARCHIVE_LIMIT_CHECK: HTTP status, overLimit, rationingEngaged, and the interpreted reason.
-- UPLOAD_DISABLED_BY_CONFIGURATION: confirms the first run did not upload anything.
+~~~powershell
+node .\home-worker\gdla-home-worker.mjs
+~~~
 
-The results are saved in home-worker\logs\home-worker-YYYY-MM-DD.jsonl. A current status snapshot is saved in home-worker\data\heartbeat.json.
+Leave this process running while you submit or retry the creator profile from the website. Use the site to submit `https://gdbrowser.com/u/matty2003` again; the old failed job is terminal and will not automatically restart itself. The new job will be picked up by whichever worker next obtains the Supabase claim.
 
-If the Archive.org response still says rationing_engaged, leave upload mode disabled. The laptop cannot override that restriction.
+## 4. Run Archive diagnostics (optional)
+
+Archive diagnostics require `IA_S3_ACCESS_KEY`. To allow the existing optional uploader, also configure `IA_S3_SECRET_KEY`. Keep `GDLA_HOME_WORKER_UPLOAD_ENABLED=false` unless you deliberately want to run the existing guarded uploader. It still checks Archive.org's limit and the shared hourly slot lock before doing any upload.
+
+For the read-only diagnostics, set the IA access key and leave upload mode disabled, then run:
+
+~~~powershell
+node .\home-worker\gdla-home-worker.mjs --once
+~~~
+
+The logs record the selected level IDs, Archive.org's limit status, and whether uploads remain disabled.
 
 ## 4. Enable unattended operation
 
@@ -90,7 +122,7 @@ node .\home-worker\gdla-home-worker.mjs
 
 Stop the foreground worker with Ctrl+C.
 
-## 5. Install it to start at Windows sign-in
+## 6. Install it to start at Windows sign-in
 
 Open PowerShell as the same Windows user that will keep the laptop running. From the repository root:
 
