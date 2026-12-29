@@ -1,6 +1,7 @@
 // Durable server-side ID/profile submission worker.
 import { fetchBoomlingsLevelById, fetchBoomlingsLevelPage, fetchBoomlingsUser } from "./boomlings-api.mjs";
-// It discovers GDBrowser metadata, checks Supabase + Internet Archive, and
+// It prefers the official public Geometry Dash metadata API, retains GDBrowser
+// as a metadata fallback, checks Supabase + Internet Archive, and
 // commits queue rows in small checkpointed batches. Browser lifetime is irrelevant.
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
