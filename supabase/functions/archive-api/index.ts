@@ -24,7 +24,7 @@ async function boomlingsPost(endpoint:string,values:Record<string,string|number>
    const body=await response.text();
    if(response.ok)return body;
    const retryable=response.status===408||response.status===425||response.status===429||response.status>=500;
-   const message="Boomlings "+endpoint+" returned HTTP "+response.status+": "+body.replace(/\\s+/g," ").trim().slice(0,160);
+   const message="Boomlings "+endpoint+" returned HTTP "+response.status+": "+body.replace(/\s+/g," ").trim().slice(0,160);
    if(!retryable||attempt===2)throw Error(message);
    const retryAfter=Number(response.headers.get("retry-after")||0);
    await new Promise(resolve=>setTimeout(resolve,Math.min(8000,Math.max(500*(attempt+1),retryAfter*1000))));
@@ -32,7 +32,7 @@ async function boomlingsPost(endpoint:string,values:Record<string,string|number>
   }catch(error){
    lastError=error;
    const message=String((error as any)?.message||error);
-   if(!/fetch failed|network|timeout|timed? ?out|HTTP 408|HTTP 425|HTTP 429|HTTP 5\\d\\d/i.test(message)||attempt===2)throw error;
+   if(!/fetch failed|network|timeout|timed? ?out|HTTP 408|HTTP 425|HTTP 429|HTTP 5\d\d/i.test(message)||attempt===2)throw error;
    await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
   }
  }
@@ -42,7 +42,7 @@ function parseGDColonFields(value:string){
  const parts=String(value||"").split(":");
  const fields:Record<string,string>={};
  for(let index=0;index+1<parts.length;index+=2){
-  if(/^\\d+$/.test(parts[index]))fields[parts[index]]=parts[index+1];
+  if(/^\d+$/.test(parts[index]))fields[parts[index]]=parts[index+1];
  }
  return fields;
 }
@@ -64,7 +64,7 @@ async function boomlingsLevelById(levelID:string){
  const creators=new Map<string,{username:string;accountID:string}>();
  for(const entry of String(sections[1]||"").split("|").filter(Boolean)){
   const [playerID,username,accountID]=entry.split(":");
-  if(/^\\d{1,12}$/.test(String(playerID||"")))creators.set(String(playerID),{username:String(username||""),accountID:String(accountID||"")});
+  if(/^\d{1,12}$/.test(String(playerID||"")))creators.set(String(playerID),{username:String(username||""),accountID:String(accountID||"")});
  }
  const rawLevels=String(sections[0]||"").split("|").filter(Boolean);
  for(const raw of rawLevels){
