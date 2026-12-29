@@ -145,6 +145,17 @@ function difficultyName(fields) {
     "50": "Insane" })[String(fields["9"])] || "Unrated";
 }
 
+function formatGameVersion(value) {
+  const version = Number(value || 0);
+  if (!Number.isFinite(version) || version <= 0) return "";
+  // GD 1.0-1.6 use server versions 1-7; 1.7 uses 10.
+  if (Number.isInteger(version) && version >= 1 && version <= 7) {
+    return "1." + (version - 1);
+  }
+  if (version === 10) return "1.7";
+  return (version / 10).toFixed(1);
+}
+
 function normalizeLevelFields(fields, creators) {
   const id = String(fields["1"] || "").trim();
   if (!/^[0-9]{1,12}$/.test(id) || id === "0") return null;
@@ -163,7 +174,7 @@ function normalizeLevelFields(fields, creators) {
     difficulty: difficultyName(fields),
     length: ({ "0": "Tiny", "1": "Short", "2": "Medium", "3": "Long", "4": "XL", "5": "Platformer" })[String(fields["15"])] || "",
     stars: Number(fields["18"] || 0),
-    gameVersion: Number.isFinite(version) && version > 0 ? (version / 10).toFixed(1) : "",
+    gameVersion: formatGameVersion(version),
     downloads: Number(fields["10"] || 0),
     version: Number(fields["5"] || 1),
     officialSong: Number(fields["12"] || 0),
@@ -176,7 +187,7 @@ function normalizeLevelFields(fields, creators) {
     demonType: Number(fields["43"] || 0),
     objects: Number(fields["45"] || 0),
     timestamp: exactUploadTime > 0 ? exactUploadTime * 1000 : 0,
-    uploadDate: String(fields["28"] || ""),
+    uploadDate: exactUploadTime > 0 ? new Date(exactUploadTime * 1000).toISOString() : "",
     submissionMethod: "creator-profile-likes",
   };
 }
