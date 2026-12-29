@@ -138,6 +138,9 @@ function difficultyName(fields) {
     return ({ "3": "Easy Demon", "4": "Medium Demon", "0": "Hard Demon",
       "5": "Insane Demon", "6": "Extreme Demon" })[String(fields["43"])] || "Demon";
   }
+  // Key 8 is the difficulty denominator. A zero denominator means N/A
+  // even when an old numerator value is still present in key 9.
+  if (Number(fields["8"] || 0) <= 0) return "Unrated";
   return ({ "10": "Easy", "20": "Normal", "30": "Hard", "40": "Harder",
     "50": "Insane" })[String(fields["9"])] || "Unrated";
 }
