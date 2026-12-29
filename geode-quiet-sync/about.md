@@ -31,3 +31,12 @@ After this change is merged to main, the repository's Deploy Supabase Edge Funct
 Then build and install the mod.
 
 The Edge Function continues using the existing server-side Supabase secret. No new client-side API key or owner passphrase is needed.
+
+
+## Import status dashboard
+
+The mod's **Import Status** button in Geode settings opens the public dashboard:
+
+https://theogitty.github.io/gd-level-archive/mod-status.html
+
+The dashboard counts unique levels whose playable data was successfully imported through GDLA Quiet Sync. It also shows the most recently imported level ID and the server-recorded import time. These records are stored separately from the work queue, so the count and latest-import timestamp remain available after the normal archive uploader removes completed queue rows.

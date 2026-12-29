@@ -37,7 +37,7 @@ The intake page supports numeric level IDs, GDBrowser level links, GDBrowser cre
 
 ## Geode background acquisition mod
 
-An opt-in Windows Geode mod project is available in [geode-quiet-sync](geode-quiet-sync/). It only runs while the main menu is open, claims one pending level that has no playable data, and submits official Boomlings downloads through short-lived single-use API claims. The feature is disabled by default. See [the mod documentation](geode-quiet-sync/about.md) for its compatibility and deployment requirements.
+An opt-in Windows Geode mod project is available in [geode-quiet-sync](geode-quiet-sync/). It only runs while the main menu is open, claims one pending level that has no playable data, and submits official Boomlings downloads through short-lived single-use API claims. The feature is disabled by default. See [the mod documentation](geode-quiet-sync/about.md) for its compatibility and deployment requirements. The live [GDLA Quiet Sync import-status dashboard](mod-status.html) shows successful mod imports and the latest imported level.
 
 ## Manual server worker runs
 

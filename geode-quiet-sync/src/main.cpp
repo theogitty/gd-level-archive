@@ -3,6 +3,7 @@
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
+#include <Geode/loader/SettingV3.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -222,7 +223,7 @@ private:
         m_busy = true;
 
         auto payload = matjson::Value::object();
-        payload["clientVersion"] = "0.2.0";
+        payload["clientVersion"] = "0.3.0";
 
         m_request.spawn(
             "GDLA Quiet Sync: claim missing level",
@@ -544,6 +545,17 @@ private:
 };
 
 } // namespace
+
+
+$on_mod(Loaded) {
+    ButtonSettingPressedEventV3(Mod::get(), "status-button").listen([](auto buttonKey) {
+        if (buttonKey == "open-status") {
+            web::openLinkInBrowser(
+                "https://theogitty.github.io/gd-level-archive/mod-status.html"
+            );
+        }
+    }).leak();
+}
 
 class $modify(GDLAQuietSyncMenuLayer, MenuLayer) {
     void onEnter() {

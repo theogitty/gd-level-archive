@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Live GDLA Quiet Sync import statistics.">
+  <title>GDLA Quiet Sync — Import Status</title>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#0b0b0e;color:#f2f2f5}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;padding:28px 18px;display:grid;place-items:center}
+    main{width:min(100%,720px)}
+    a{color:#b8c5ff;text-decoration:none}
+    a:hover{text-decoration:underline}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:26px}
+    .eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:#9292a0}
+    h1{font-size:clamp(25px,5vw,36px);line-height:1.15;margin:7px 0 0}
+    .panel{border:1px solid #30303a;border-radius:16px;background:#14141a;padding:24px}
+    .count-label,.field-label{font-size:13px;color:#a6a6b2}
+    .count{font-size:clamp(52px,12vw,76px);font-weight:750;line-height:1.05;letter-spacing:-.04em;margin:8px 0 22px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .field{min-width:0;padding:16px;border:1px solid #30303a;border-radius:12px;background:#101015}
+    .field-value{margin-top:8px;font-size:19px;font-weight:650;overflow-wrap:anywhere}
+    .small{font-size:13px;color:#9292a0;line-height:1.5}
+    .row{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:18px}
+    button{border:0;border-radius:9px;background:#eee;color:#111;padding:10px 15px;font-weight:700;cursor:pointer}
+    button:disabled{opacity:.55;cursor:wait}
+    #message{min-height:20px;margin-top:15px;color:#aaa;font-size:13px}
+    @media(max-width:520px){.grid{grid-template-columns:1fr}.panel{padding:18px}.row{align-items:flex-start;flex-direction:column}}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <div class="eyebrow">GD Level Archive</div>
+        <h1>Quiet Sync status</h1>
+      </div>
+      <a href="./">Archive home</a>
+    </header>
+    <section class="panel" aria-live="polite">
+      <div class="count-label">Levels with data imported through this mod</div>
+      <div class="count" id="import-count">—</div>
+      <div class="grid">
+        <div class="field">
+          <div class="field-label">Last imported level</div>
+          <div class="field-value" id="last-level">No imports yet</div>
+        </div>
+        <div class="field">
+          <div class="field-label">Import time</div>
+          <div class="field-value" id="last-time">—</div>
+        </div>
+      </div>
+      <div class="row">
+        <div class="small" id="updated-at">Waiting for the status API…</div>
+        <button id="refresh" type="button">Refresh</button>
+      </div>
+      <div id="message" role="status"></div>
+    </section>
+    <p class="small">Only validated imports completed through GDLA Quiet Sync are counted. The display is based on server-side records, not downloads attempted by the game. Times are shown in your browser's local timezone.</p>
+  </main>
+  <script>
+    const STATUS_URL = "https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api/levels/mod/status";
+    const countNode = document.getElementById("import-count");
+    const levelNode = document.getElementById("last-level");
+    const timeNode = document.getElementById("last-time");
+    const updatedNode = document.getElementById("updated-at");
+    const messageNode = document.getElementById("message");
+    const refreshButton = document.getElementById("refresh");
+
+    function formatTime(value) {
+      const date = new Date(value);
+      if (!Number.isFinite(date.getTime())) return "Unknown";
+      return new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "medium"
+      }).format(date);
+    }
+
+    async function refreshStatus() {
+      refreshButton.disabled = true;
+      messageNode.textContent = "";
+      try {
+        const response = await fetch(STATUS_URL, {
+          method: "GET",
+          headers: { "Accept": "application/json" },
+          cache: "no-store"
+        });
+        const data = await response.json();
+        if (!response.ok || data.ok !== true) {
+          throw new Error(data.error || "Status service returned HTTP " + response.status);
+        }
+
+        countNode.textContent = Number(data.importedCount || 0).toLocaleString();
+        if (data.lastImport && data.lastImport.levelId) {
+          const levelLink = document.createElement("a");
+          levelLink.href = "https://gdbrowser.com/" + encodeURIComponent(data.lastImport.levelId);
+          levelLink.target = "_blank";
+          levelLink.rel = "noopener noreferrer";
+          levelLink.textContent = data.lastImport.levelId;
+          levelNode.replaceChildren(levelLink);
+          timeNode.textContent = formatTime(data.lastImport.importedAt);
+        } else {
+          levelNode.textContent = "No imports yet";
+          timeNode.textContent = "—";
+        }
+        updatedNode.textContent = "Last refreshed " + formatTime(data.serverTime);
+      } catch (error) {
+        messageNode.textContent = "Could not load live status: " + (error.message || String(error));
+        updatedNode.textContent = "Status unavailable";
+      } finally {
+        refreshButton.disabled = false;
+      }
+    }
+
+    refreshButton.addEventListener("click", refreshStatus);
+    refreshStatus();
+    window.setInterval(refreshStatus, 60000);
+  </script>
+</body>
+</html>
