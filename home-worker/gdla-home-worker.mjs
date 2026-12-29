@@ -45,6 +45,15 @@ export function parseEnvText(source) {
   return values;
 }
 
+export function parseBooleanFlag(value, fallback = false) {
+  if (value === undefined || value === null || String(value).trim() === "") return fallback;
+  if (typeof value === "boolean") return value;
+  const normalized = String(value).trim().toLowerCase();
+  if (["true", "1", "yes", "on"].includes(normalized)) return true;
+  if (["false", "0", "no", "off"].includes(normalized)) return false;
+  throw new Error("Expected a boolean setting, received: " + String(value));
+}
+
 export function selectEligiblePending(rows, now = Date.now()) {
   const cutoff = Number(now) - RETRY_COOLDOWN_MS;
   return (Array.isArray(rows) ? rows : [])
@@ -102,15 +111,22 @@ async function loadEnvironment() {
   const supabaseKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   const iaAccessKey = process.env.IA_S3_ACCESS_KEY || "";
   const iaSecretKey = process.env.IA_S3_SECRET_KEY || "";
-  if (!supabaseUrl || !supabaseKey || !iaAccessKey) {
-    throw new Error("Set SUPABASE_URL, SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY), and IA_S3_ACCESS_KEY in home-worker/.env.");
+  const discoveryEnabled = parseBooleanFlag(process.env.GDLA_HOME_WORKER_DISCOVERY_ENABLED, false);
+  const uploadEnabled = parseBooleanFlag(process.env.GDLA_HOME_WORKER_UPLOAD_ENABLED, false);
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error("Set SUPABASE_URL and SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) in home-worker/.env.");
+  }
+  if (!discoveryEnabled && !iaAccessKey) {
+    throw new Error("Set IA_S3_ACCESS_KEY for Archive diagnostics, or enable GDLA_HOME_WORKER_DISCOVERY_ENABLED=true for metadata-only discovery.");
+  }
+  if (uploadEnabled && (!iaAccessKey || !iaSecretKey)) {
+    throw new Error("Uploads are enabled, but IA_S3_ACCESS_KEY and IA_S3_SECRET_KEY are required.");
   }
   let parsedUrl;
   try { parsedUrl = new URL(supabaseUrl); } catch { throw new Error("SUPABASE_URL is not a valid URL."); }
   if (!["https:", "http:"].includes(parsedUrl.protocol)) throw new Error("SUPABASE_URL must use HTTP or HTTPS.");
 
-  const uploadEnabled = String(process.env.GDLA_HOME_WORKER_UPLOAD_ENABLED || "false").toLowerCase() === "true";
-  if (uploadEnabled && !iaSecretKey) throw new Error("Uploads are enabled, but IA_S3_SECRET_KEY is missing from home-worker/.env.");
+
   const pollSeconds = Number(process.env.GDLA_HOME_WORKER_POLL_SECONDS || 300);
   if (!Number.isInteger(pollSeconds) || pollSeconds < 60 || pollSeconds > 3600) {
     throw new Error("GDLA_HOME_WORKER_POLL_SECONDS must be an integer from 60 to 3600.");
@@ -119,7 +135,10 @@ async function loadEnvironment() {
   if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 365) {
     throw new Error("GDLA_HOME_WORKER_LOG_RETENTION_DAYS must be an integer from 1 to 365.");
   }
-  return { supabaseUrl, supabaseKey, iaAccessKey, iaSecretKey, uploadEnabled, pollSeconds, retentionDays };
+  return {
+    supabaseUrl, supabaseKey, iaAccessKey, iaSecretKey,
+    discoveryEnabled, uploadEnabled, pollSeconds, retentionDays
+  };
 }
 
 function acquireLocalLock() {
@@ -259,7 +278,7 @@ async function writeHeartbeat(details) {
   await rename(tempPath, HEARTBEAT_PATH);
 }
 
-function streamChildOutput(stream, streamName) {
+function streamChildOutput(stream, streamName, eventPrefix = "UPLOADER") {
   let buffer = "";
   stream.setEncoding("utf8");
   stream.on("data", (chunk) => {
@@ -267,11 +286,11 @@ function streamChildOutput(stream, streamName) {
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() || "";
     for (const line of lines) {
-      if (line.trim()) void log("UPLOADER_" + streamName, { line: redact(line, secretsFromEnv()) });
+      if (line.trim()) void log(eventPrefix + "_" + streamName, { line: redact(line, secretsFromEnv()) });
     }
   });
   stream.on("end", () => {
-    if (buffer.trim()) void log("UPLOADER_" + streamName, { line: redact(buffer, secretsFromEnv()) });
+    if (buffer.trim()) void log(eventPrefix + "_" + streamName, { line: redact(buffer, secretsFromEnv()) });
   });
 }
 
