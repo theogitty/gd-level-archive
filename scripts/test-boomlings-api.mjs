@@ -31,6 +31,7 @@ const levelPage = parseBoomlingsLevelPage(levelRaw);
 assert.equal(levelPage.rows.length, 1);
 assert.equal(levelPage.rows[0].id, "10565740");
 assert.equal(levelPage.rows[0].name, "Bloodbath");
+assert.equal(levelPage.rows[0].likes, 2375318);
 assert.equal(levelPage.rows[0].playerID, "4993756");
 assert.equal(levelPage.rows[0].author, "Riot");
 assert.equal(levelPage.rows[0].difficulty, "Extreme Demon");
