@@ -652,6 +652,37 @@ Deno.serve(async(req)=>{
    return reply({ok:true,generatedAt:new Date(now).toISOString(),count:output.length,rows:output});
   }catch(e){console.error("manual pending worksheet",e);return reply({ok:false,error:"Could not build the manual-pending worksheet: "+String((e as any)?.message||e).slice(0,240)},503)}
  }
+ if(req.method==="GET"&&path.endsWith("/levels/mod/status")){
+  try{
+   if(!await publicRateAllowed(req))return reply({ok:false,error:"GDLA mod status rate limit reached. Try again shortly."},429);
+   const [countResult,latestResult]=await Promise.all([
+    db.from("gdla_mod_imports").select("level_id",{count:"exact",head:true}),
+    db.from("gdla_mod_imports").select("level_id,imported_at")
+     .order("imported_at",{ascending:false})
+     .order("level_id",{ascending:true})
+     .limit(1)
+     .maybeSingle()
+   ]);
+   if(countResult.error)throw countResult.error;
+   if(latestResult.error)throw latestResult.error;
+   const last=latestResult.data;
+   const importedAt=last?Number(last.imported_at):null;
+   return reply({
+    ok:true,
+    importedCount:Number(countResult.count||0),
+    lastImport:last?{
+     levelId:String(last.level_id),
+     importedAt,
+     importedAtIso:new Date(importedAt!).toISOString()
+    }:null,
+    serverTime:new Date().toISOString()
+   });
+  }catch(e){
+   console.error("GDLA mod status",e);
+   return reply({ok:false,error:"Could not load GDLA Quiet Sync statistics: "+String((e as any)?.message||e).slice(0,200)},503);
+  }
+ }
+
  if(req.method!=="POST")return reply({error:"Method not allowed."},405);
 
  if(path.endsWith("/jobs/run-now")){
@@ -1085,36 +1116,6 @@ Deno.serve(async(req)=>{
    }
    return reply({ok:true,imported:true,id,decodedBytes:decoded.bytes.byteLength,source:"boomlings-official",message:"Verified playable data saved. The existing hourly uploader will handle archival."});
   }catch(e){console.error("acquisition import",e);return reply({ok:false,error:"Playable level import failed: "+String((e as any)?.message||e).slice(0,240)},422)}
- }
- if(req.method==="GET"&&path.endsWith("/levels/mod/status")){
-  try{
-   if(!await publicRateAllowed(req))return reply({ok:false,error:"GDLA mod status rate limit reached. Try again shortly."},429);
-   const [countResult,latestResult]=await Promise.all([
-    db.from("gdla_mod_imports").select("level_id",{count:"exact",head:true}),
-    db.from("gdla_mod_imports").select("level_id,imported_at")
-     .order("imported_at",{ascending:false})
-     .order("level_id",{ascending:true})
-     .limit(1)
-     .maybeSingle()
-   ]);
-   if(countResult.error)throw countResult.error;
-   if(latestResult.error)throw latestResult.error;
-   const last=latestResult.data;
-   const importedAt=last?Number(last.imported_at):null;
-   return reply({
-    ok:true,
-    importedCount:Number(countResult.count||0),
-    lastImport:last?{
-     levelId:String(last.level_id),
-     importedAt,
-     importedAtIso:new Date(importedAt!).toISOString()
-    }:null,
-    serverTime:new Date().toISOString()
-   });
-  }catch(e){
-   console.error("GDLA mod status",e);
-   return reply({ok:false,error:"Could not load GDLA Quiet Sync statistics: "+String((e as any)?.message||e).slice(0,200)},503);
-  }
  }
  if(path.endsWith("/levels/mod/claim")){
   if(req.method!=="POST")return reply({error:"Method not allowed."},405);
