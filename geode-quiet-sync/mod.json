@@ -23,9 +23,12 @@
       "default": false
     },
     "status-button": {
-      "type": "custom:gdla-status-button",
+      "type": "button",
       "name": "Import Status",
-      "description": "Open the public GDLA Quiet Sync dashboard to view successful mod imports and the latest imported level."
+      "description": "Open the public GDLA Quiet Sync dashboard to view successful mod imports and the latest imported level.",
+      "buttons": {
+        "open-status": "Open Import Status"
+      }
     }
   }
 }
