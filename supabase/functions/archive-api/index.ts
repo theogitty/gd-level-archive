@@ -7,89 +7,6 @@ const secretKeys=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}");
 const serviceKey=secretKeys.default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 if(!serviceKey)throw new Error("Supabase secret API key is not configured.");
 const db=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
-const BOOMLINGS_SECRET="Wmfd2893gb7";
-async function boomlingsPost(endpoint:string,values:Record<string,string|number>){
- const form=new URLSearchParams({
-  secret:BOOMLINGS_SECRET,gameVersion:"22",binaryVersion:"51",
-  ...Object.fromEntries(Object.entries(values).map(([key,value])=>[key,String(value)]))
- });
- let lastError:unknown;
- for(let attempt=0;attempt<3;attempt++){
-  try{
-   const response=await fetch("https://www.boomlings.com/database/"+endpoint,{
-    method:"POST",
-    headers:{"accept":"text/plain","content-type":"application/x-www-form-urlencoded","user-agent":""},
-    body:form,signal:AbortSignal.timeout(20000)
-   });
-   const body=await response.text();
-   if(response.ok)return body;
-   const retryable=response.status===408||response.status===425||response.status===429||response.status>=500;
-   const message="Boomlings "+endpoint+" returned HTTP "+response.status+": "+body.replace(/\s+/g," ").trim().slice(0,160);
-   if(!retryable||attempt===2)throw Error(message);
-   const retryAfter=Number(response.headers.get("retry-after")||0);
-   await new Promise(resolve=>setTimeout(resolve,Math.min(8000,Math.max(500*(attempt+1),retryAfter*1000))));
-   lastError=Error(message);
-  }catch(error){
-   lastError=error;
-   const message=String((error as any)?.message||error);
-   if(!/fetch failed|network|timeout|timed? ?out|HTTP 408|HTTP 425|HTTP 429|HTTP 5\d\d/i.test(message)||attempt===2)throw error;
-   await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
-  }
- }
- throw lastError||Error("Boomlings request failed.");
-}
-function parseGDColonFields(value:string){
- const parts=String(value||"").split(":");
- const fields:Record<string,string>={};
- for(let index=0;index+1<parts.length;index+=2){
-  if(/^\d+$/.test(parts[index]))fields[parts[index]]=parts[index+1];
- }
- return fields;
-}
-function decodeGDBase64(value:string){
- try{return new TextDecoder().decode(Uint8Array.from(atob(String(value||"")),c=>c.charCodeAt(0)))}catch{return ""}
-}
-function gdDifficulty(fields:Record<string,string>){
- if(fields["25"]==="1")return "Auto";
- if(fields["17"]==="1")return ({"3":"Easy Demon","4":"Medium Demon","0":"Hard Demon","5":"Insane Demon","6":"Extreme Demon"} as Record<string,string>)[fields["43"]]||"Demon";
- return ({"10":"Easy","20":"Normal","30":"Hard","40":"Harder","50":"Insane"} as Record<string,string>)[fields["9"]]||"Unrated";
-}
-async function boomlingsLevelById(levelID:string){
- const body=await boomlingsPost("getGJLevels21.php",{
-  type:10,str:levelID,page:0,total:0,diff:"-",len:"-",uncompleted:0,
-  onlyCompleted:0,featured:0,original:0,twoPlayer:0,coins:0,dvs:3,gdw:0
- });
- if(!body.trim()||body.trim()==="-1")return null;
- const sections=body.split("#");
- const creators=new Map<string,{username:string;accountID:string}>();
- for(const entry of String(sections[1]||"").split("|").filter(Boolean)){
-  const [playerID,username,accountID]=entry.split(":");
-  if(/^\d{1,12}$/.test(String(playerID||"")))creators.set(String(playerID),{username:String(username||""),accountID:String(accountID||"")});
- }
- const rawLevels=String(sections[0]||"").split("|").filter(Boolean);
- for(const raw of rawLevels){
-  const fields=parseGDColonFields(raw),id=String(fields["1"]||"");
-  if(id!==levelID)continue;
-  const creator=creators.get(String(fields["6"]||""));
-  const gameVersion=Number(fields["13"]||0);
-  const exactUploadTime=Number(fields["62"]||0);
-  return {
-   id,name:String(fields["2"]||""),title:String(fields["2"]||""),
-   likes:Number(fields["14"]||0),author:String(creator?.username||""),
-   description:decodeGDBase64(fields["3"]),playerID:String(fields["6"]||""),
-   accountID:String(creator?.accountID||""),difficulty:gdDifficulty(fields),
-   length:({"0":"Tiny","1":"Short","2":"Medium","3":"Long","4":"XL","5":"Platformer"} as Record<string,string>)[fields["15"]]||"",
-   stars:Number(fields["18"]||0),gameVersion:gameVersion>0?(gameVersion/10).toFixed(1):"",
-   downloads:Number(fields["10"]||0),version:Number(fields["5"]||1),
-   officialSong:Number(fields["12"]||0),customSong:String(fields["35"]||"0"),
-   twoPlayer:fields["31"]==="1",auto:fields["25"]==="1",verifiedCoins:fields["38"]==="1",
-   starsRequested:Number(fields["39"]||0),epicValue:Number(fields["42"]||0),
-   demonType:Number(fields["43"]||0),objects:Number(fields["45"]||0),
-   timestamp:exactUploadTime>0?exactUploadTime*1000:0,uploadDate:String(fields["28"]||"")
-  };
- }
- return null;
-}
 async function publicRateAllowed(req:Request){
  const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip));
@@ -148,13 +65,6 @@ async function decodeBoomlingsGzip(encoded:string){
  try{levelData=new TextDecoder("utf-8",{fatal:true}).decode(bytes)}catch{throw Error("Decoded level data is not valid UTF-8.");}
  if(bytes.byteLength<20||!levelData.includes(",")||!levelData.includes(";"))throw Error("Decoded level data failed structural validation.");
  return {levelData,bytes};
-}
-async function normalizeInput(v:string){
- let id=v.trim();try{const u=new URL(id);if(!["gdbrowser.com","www.gdbrowser.com"].includes(u.hostname))throw Error();id=u.pathname.split("/").filter(Boolean).pop()||""}catch{}
- if(!/^[0-9]{1,12}$/.test(id))throw Error("Only numeric level IDs and GDBrowser level links are supported.");
- const d=await boomlingsLevelById(id);
- if(!d)throw Error("The official Geometry Dash server did not return level "+id+".");
- return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.likes||0),author:String(d.author||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),difficulty:String(d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:Boolean(d.auto),verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:String(d.uploadDate||"")};
 }
 async function enqueueNewgroundsSongs(levelRows:any[]){
  const songs=new Map<string,{song_id:string,status:string,source_url:string,created_at:number,updated_at:number}>();
