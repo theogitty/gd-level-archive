@@ -255,7 +255,8 @@ function parseSubmission(value){
  const last=parts[parts.length-1]||"";
  if(host.includes("geometrydash")&&/^[0-9]{1,12}$/.test(last))return {kind:"level",id:last};
  throw Error("I could not identify a level ID or GDBrowser creator profile in: "+v);
-}form.addEventListener("submit",async e=>{
+}
+form.addEventListener("submit",async e=>{
  e.preventDefault();button.disabled=true;
  try{
   const entries=[...new Set(field.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean))].map(parseSubmission);
