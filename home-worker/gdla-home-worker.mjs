@@ -1,5 +1,5 @@
-// GDLA home worker: read-only queue/Archive.org diagnostics with optional reuse of the
-// existing, guarded hourly uploader. Requires Node.js 22; no third-party packages.
+// GDLA home worker: optional local metadata-job processing plus Archive diagnostics
+// and the existing guarded hourly uploader. Requires Node.js 22; no third-party packages.
 import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
