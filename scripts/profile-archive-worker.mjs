@@ -3,8 +3,11 @@
 // space instead of depending on popularity, discovery links, or a random sample.
 import { createHash } from "node:crypto";
 import {
-  extractCommentRows, normalizeCommentRecord, validatePublicProfileIdentity
+  normalizeCommentRecord, validatePublicProfileIdentity
 } from "./profile-archive-utils.mjs";
+import {
+  fetchBoomlingsAccountComments, fetchBoomlingsCommentHistory, fetchBoomlingsUser
+} from "./boomlings-api.mjs";
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("Missing Supabase profile-crawler configuration.");
@@ -37,58 +40,24 @@ async function rest(path, options = {}) {
   if (!body) return [];
   try { return JSON.parse(body); } catch { throw new Error("Supabase returned invalid JSON."); }
 }
-async function publicJson(path) {
-  let lastError;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const response = await fetch("https://gdbrowser.com/api" + path, {
-        headers: { accept: "application/json", "user-agent": "GD-Level-Archive/1.0" },
-        signal: AbortSignal.timeout(25000)
-      });
-      const body = await response.text();
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error("GDBrowser HTTP " + response.status + ": " + body.slice(0, 180));
-      if (!body.trim() || body.trim() === "-1") return null;
-      let data;
-      try { data = JSON.parse(body); } catch { throw new Error("GDBrowser returned invalid JSON for " + path + "."); }
-      if (data === -1 || data === "-1" || data?.error) return null;
-      return data;
-    } catch (error) {
-      lastError = error;
-      if (attempt < 2) await pause(500 * (attempt + 1));
-    }
-  }
-  throw lastError || new Error("GDBrowser public API request failed.");
-}
-function pageDetails(payload) {
-  const rows = extractCommentRows(payload);
-  const first = rows[0] || {};
-  const pageCount = Number(payload?.pages ?? payload?.totalPages ?? payload?.pageCount ??
-    payload?.pagination?.pages ?? first.pages ?? first.totalPages ?? 0);
-  const total = Number(payload?.total ?? payload?.totalCount ?? payload?.pagination?.total ?? first.total ?? 0);
-  return { rows, pageCount, total };
-}
 async function fetchPublicCommentCollection(identifier, type) {
   const comments = [];
   const seenPages = new Set();
   for (let page = 0; page < MAX_COMMENT_PAGES; page += 1) {
-    const path = "/comments/" + encodeURIComponent(identifier) + "?type=" +
-      encodeURIComponent(type) + "&count=1000&page=" + page;
-    const payload = await publicJson(path);
-    if (payload === null) {
-      return { comments, status: page === 0 ? "not-public-or-endpoint-unavailable" :
-        "partial-endpoint-unavailable", pagesRead: page };
+    const detail = type === "commentHistory"
+      ? await fetchBoomlingsCommentHistory(identifier, page)
+      : await fetchBoomlingsAccountComments(identifier, page);
+    if (!detail.rows.length && page === 0) {
+      return { comments, status: "not-public-or-empty", pagesRead: 0, total: 0 };
     }
-    const detail = pageDetails(payload);
     const signature = sha256(Buffer.from(JSON.stringify(detail.rows), "utf8"));
-    if (seenPages.has(signature)) return { comments, status: "stopped-repeated-page", pagesRead: page };
+    if (seenPages.has(signature)) {
+      return { comments, status: "stopped-repeated-page", pagesRead: page };
+    }
     seenPages.add(signature);
     for (const item of detail.rows) comments.push(normalizeCommentRecord(item));
     await pause(REQUEST_DELAY_MS);
-    if (detail.pageCount > 0 && page + 1 >= detail.pageCount) {
-      return { comments, status: "complete", pagesRead: page + 1, total: detail.total || comments.length };
-    }
-    if (detail.rows.length < 1000) {
+    if (!detail.hasMore) {
       return { comments, status: "complete", pagesRead: page + 1, total: detail.total || comments.length };
     }
   }
@@ -105,22 +74,29 @@ async function fetchProfileIcons(playerID, profile) {
     if (raw === undefined || raw === null || !/^[0-9]{1,6}$/.test(String(raw))) continue;
     const url = "https://gdbrowser.com/icon/" + encodeURIComponent(playerID) +
       "?form=" + encodeURIComponent(form) + "&player=1&size=512";
-    const response = await fetch(url, {
-      headers: { accept: "image/png,image/jpeg,image/webp", "user-agent": "GD-Level-Archive/1.0" },
-      signal: AbortSignal.timeout(25000)
-    });
-    if (response.status === 404) { errors.push({ form, reason: "icon-endpoint-returned-404" }); continue; }
-    if (!response.ok) throw new Error("GDBrowser " + form + " icon returned HTTP " + response.status + ".");
-    const mimeType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    const extension = normalizeMimeType(mimeType);
-    if (!extension) { errors.push({ form, reason: "unsupported-content-type:" + mimeType }); continue; }
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > MAX_ICON_BYTES) { errors.push({ form, reason: "empty-or-oversized-image" }); continue; }
-    icons.push({
-      form, fileName: "icon-" + form + "." + extension, mimeType, extension,
-      size: bytes.length, sha256: sha256(bytes), contentBase64: bytes.toString("base64")
-    });
-    await pause(REQUEST_DELAY_MS);
+    try {
+      const response = await fetch(url, {
+        headers: { accept: "image/png,image/jpeg,image/webp", "user-agent": "GD-Level-Archive/1.0" },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (response.status === 404) { errors.push({ form, reason: "icon-endpoint-returned-404" }); continue; }
+      if (!response.ok) {
+        errors.push({ form, reason: "icon-endpoint-http-" + response.status });
+        continue;
+      }
+      const mimeType = String(response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      const extension = normalizeMimeType(mimeType);
+      if (!extension) { errors.push({ form, reason: "unsupported-content-type:" + mimeType }); continue; }
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (!bytes.length || bytes.length > MAX_ICON_BYTES) { errors.push({ form, reason: "empty-or-oversized-image" }); continue; }
+      icons.push({
+        form, fileName: "icon-" + form + "." + extension, mimeType, extension,
+        size: bytes.length, sha256: sha256(bytes), contentBase64: bytes.toString("base64")
+      });
+      await pause(REQUEST_DELAY_MS);
+    } catch (error) {
+      errors.push({ form, reason: String(error?.message || error).slice(0, 120) });
+    }
   }
   return { icons, errors };
 }
@@ -192,7 +168,7 @@ async function processPlayerID(playerID, counters) {
     return "database-duplicate";
   }
 
-  const profile = await publicJson("/profile/" + encodeURIComponent(playerID) + "?player=1");
+  const profile = await fetchBoomlingsUser(playerID, { kind: "player" });
   if (!profile || typeof profile !== "object") {
     counters.profiles_missing += 1;
     return "no-public-profile";
@@ -279,7 +255,7 @@ async function processPlayerID(playerID, counters) {
   }));
   const snapshot = {
     schema: "gdla-public-profile-v1", playerID, accountID, username,
-    profileSource: "https://gdbrowser.com/api/profile/" + playerID + "?player=1",
+    profileSource: "https://www.boomlings.com/database/getGJUserInfo20.php (public user profile)",
     profile, commentHistoryVisibility: visibility, commentHistoryStatus: history.status,
     commentHistoryPagesRead: history.pagesRead, commentHistory: history.comments,
     profilePostsStatus: profilePosts.status, profilePostsPagesRead: profilePosts.pagesRead,
