@@ -1,5 +1,7 @@
 // Durable server-side ID/profile submission worker.
-// It discovers GDBrowser metadata, checks Supabase + Internet Archive, and
+import { fetchBoomlingsLevelById, fetchBoomlingsLevelPage, fetchBoomlingsUser } from "./boomlings-api.mjs";
+// It prefers the official public Geometry Dash metadata API, retains GDBrowser
+// as a metadata fallback, checks Supabase + Internet Archive, and
 // commits queue rows in small checkpointed batches. Browser lifetime is irrelevant.
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -379,9 +381,29 @@ async function reconcileBatch(job, state, entries) {
 }
 async function resolveProfile(item) {
   const identifier = item.kind === "profileAccount" ? item.id : item.name;
-  const data = await gdb("/profile/" + encodeURIComponent(identifier));
+  let data = null;
+  let boomlingsError = null;
+  try {
+    data = await fetchBoomlingsUser(identifier, {
+      kind: item.kind === "profileAccount" ? "account" : "name",
+    });
+  } catch (error) {
+    boomlingsError = error;
+  }
+  if (!data) {
+    try {
+      data = await gdb("/profile/" + encodeURIComponent(identifier));
+    } catch (error) {
+      throw new Error("Geometry Dash profile lookup failed (" +
+        String(boomlingsError?.message || "Boomlings did not return a user") +
+        "); GDBrowser fallback failed (" + String(error?.message || error) + ").");
+    }
+  }
   const playerID = String(data.playerID || data.playerId || data.id || "");
-  if (!/^[0-9]{1,12}$/.test(playerID)) throw new Error("Could not resolve creator profile " + identifier + ".");
+  if (!/^[0-9]{1,12}$/.test(playerID)) {
+    throw new Error("Could not resolve creator profile " + identifier +
+      (boomlingsError ? ": " + String(boomlingsError.message || boomlingsError) : "."));
+  }
   return {
     playerID,
     name: String(data.username || data.name || data.author || identifier).slice(0, 100),
@@ -390,40 +412,44 @@ async function resolveProfile(item) {
 }
 
 async function fetchProfileLevelPage(profile, page, searchMode = "player") {
+  let boomlingsError = null;
+  try {
+    const result = await fetchBoomlingsLevelPage(profile.playerID, page);
+    return {
+      rows: result.rows.map((row) => ({ ...row, author: row.author || profile.name,
+        accountID: row.accountID || profile.accountID })),
+      searchMode: "boomlings",
+      hasMore: result.hasMore,
+    };
+  } catch (error) {
+    boomlingsError = error;
+  }
+
   const accountID = String(profile.accountID || "");
   const hasAccountID = /^[1-9][0-9]{0,11}$/.test(accountID);
   const creatorPath = hasAccountID
     ? "/search/*?creators=" + encodeURIComponent(accountID) + "&count=500&page=" + page
     : "";
-
-  if (searchMode === "creators" && creatorPath) {
-    const data = await gdb(creatorPath);
-    return { rows: asArray(data), searchMode: "creators" };
-  }
-
-  let playerError = null;
   try {
+    if (searchMode === "creators" && creatorPath) {
+      const data = await gdb(creatorPath);
+      const rows = asArray(data);
+      return { rows, searchMode: "creators", hasMore: rows.length >= 10 };
+    }
     const data = await gdb("/search/" + encodeURIComponent(profile.playerID) +
       "?user=1&count=500&page=" + page);
     const rows = asArray(data);
-    if (rows.length || !creatorPath) return { rows, searchMode: "player" };
-  } catch (error) {
-    playerError = error;
-  }
-
-  if (creatorPath) {
-    try {
-      const data = await gdb(creatorPath);
-      return { rows: asArray(data), searchMode: "creators" };
-    } catch (error) {
-      throw new Error("Player-ID search failed (" +
-        String(playerError?.message || "returned no levels") +
-        "); creator-account search failed (" + String(error?.message || error) + ").");
+    if (rows.length || !creatorPath) {
+      return { rows, searchMode: "player", hasMore: rows.length >= 10 };
     }
+    const creatorData = await gdb(creatorPath);
+    const creatorRows = asArray(creatorData);
+    return { rows: creatorRows, searchMode: "creators", hasMore: creatorRows.length >= 10 };
+  } catch (error) {
+    throw new Error("Boomlings creator-level lookup failed (" +
+      String(boomlingsError?.message || boomlingsError) +
+      "); GDBrowser fallback failed (" + String(error?.message || error) + ").");
   }
-
-  if (playerError) throw playerError;
-  return { rows: [], searchMode: "player" };
 }
 
 function finishCurrentProfile(state) {
@@ -445,6 +471,10 @@ async function processJob(job) {
   let operations = 0;
 
   while (Date.now() < deadline) {
+    if (state.phase === "discover" && state.currentProfile &&
+        Number(state.currentProfile.nextAttemptAt || 0) > Date.now()) break;
+    if (state.phase === "discover" && state.inputQueue.length &&
+        Number(state.inputQueue[0]?.nextAttemptAt || 0) > Date.now()) break;
     if (state.phase === "discover" && state.currentProfile) {
       const current = state.currentProfile;
       const profile = current.profile;
@@ -452,6 +482,8 @@ async function processJob(job) {
         const pageResult = await fetchProfileLevelPage(profile, current.page, current.searchMode || "player");
         const rawRows = pageResult.rows;
         current.searchMode = pageResult.searchMode;
+        current.attempts = 0;
+        current.nextAttemptAt = 0;
         const rows = rawRows.map((entry) => normalizeLevel(entry, profile, "creator-profile-likes")).filter(Boolean);
         if (!rows.length) {
           addWarning(state, "No level results were returned for " + profile.name +
@@ -465,19 +497,23 @@ async function processJob(job) {
         const freshPage = [];
         for (const level of rows) {
           if (current.seenLevelIds[level.id]) continue;
-          current.seenLevelIds[level.id] = true;
           freshPage.push(level);
         }
         if (!freshPage.length) {
-          addWarning(state, "GDBrowser repeated a page for " + profile.name + "; stopped to avoid cycling.");
+          addWarning(state, "The profile search repeated a page for " + profile.name + "; stopped to avoid cycling.");
           finishCurrentProfile(state);
         } else {
+          // Commit deduplication state only after reconciliation succeeds.
+          // Otherwise a transient DB/Archive failure would make the retry look
+          // like a repeated page and silently discard the unprocessed levels.
           await reconcileBatch(job, state, freshPage);
+          for (const level of freshPage) current.seenLevelIds[level.id] = true;
           current.pagesFetched++;
           current.page++;
           current.levelsFound += freshPage.length;
           state.levelsDiscovered += freshPage.length;
-          if (rawRows.length < 10 || current.levelsFound >= MAX_LEVELS_PER_PROFILE) {
+          const hasMore = pageResult.hasMore ?? (rawRows.length >= 10);
+          if (!hasMore || current.levelsFound >= MAX_LEVELS_PER_PROFILE) {
             finishCurrentProfile(state);
           }
         }
@@ -488,12 +524,14 @@ async function processJob(job) {
         continue;
       } catch (error) {
         current.attempts = Number(current.attempts || 0) + 1;
-        if (current.pagesFetched > 0) {
-          addWarning(state, "Profile import stopped for " + profile.name + " after page " + current.page + ": " + String(error?.message || error));
-          finishCurrentProfile(state);
-        } else if (current.attempts >= 3) {
-          addWarning(state, "Profile lookup failed for " + profile.name + ": " + String(error?.message || error));
-          finishCurrentProfile(state);
+        if (current.attempts >= 3) {
+          current.nextAttemptAt = Date.now() + Math.min(60 * 60 * 1000,
+            5 * 60 * 1000 * (2 ** Math.max(0, current.attempts - 3)));
+          addWarning(state, "Profile lookup for " + profile.name + " is temporarily unavailable; the current page is preserved for retry: " + String(error?.message || error));
+          await saveJob(job, state,
+            progressFor(state, "queued", "Profile lookup temporarily unavailable; saved progress will retry after " + new Date(current.nextAttemptAt).toISOString() + "."),
+            "queued");
+          return { status: "queued", state };
         }
         await saveJob(job, state, progressFor(state, "running", "Retrying a profile lookup after an upstream error."));
         operations++;
@@ -507,7 +545,22 @@ async function processJob(job) {
       const item = task.item || {};
       if (item.kind === "level") {
         try {
-          const data = await gdb("/level/" + encodeURIComponent(item.id));
+          let data = null;
+          let boomlingsError = null;
+          try {
+            data = await fetchBoomlingsLevelById(item.id);
+          } catch (error) {
+            boomlingsError = error;
+          }
+          if (!data) {
+            try {
+              data = await gdb("/level/" + encodeURIComponent(item.id));
+            } catch (error) {
+              throw new Error("Boomlings level lookup failed (" +
+                String(boomlingsError?.message || "level not returned") +
+                "); GDBrowser fallback failed (" + String(error?.message || error) + ").");
+            }
+          }
           const level = normalizeLevel(data, null, "manual-id");
           if (!level) throw new Error("GDBrowser did not return valid metadata for level " + item.id + ".");
           await reconcileBatch(job, state, [level]);
@@ -519,9 +572,12 @@ async function processJob(job) {
         } catch (error) {
           task.attempts = Number(task.attempts || 0) + 1;
           if (task.attempts >= 3) {
-            addWarning(state, "Could not import level " + item.id + ": " + String(error?.message || error));
-            state.inputQueue.shift();
-            state.inputsProcessed++;
+            task.nextAttemptAt = Date.now() + 5 * 60 * 1000;
+            addWarning(state, "Level " + item.id + " could not be resolved yet; the input is preserved for retry: " + String(error?.message || error));
+            await saveJob(job, state,
+              progressFor(state, "queued", "Level lookup temporarily unavailable; this input will be retried after " + new Date(task.nextAttemptAt).toISOString() + "."),
+              "queued");
+            return { status: "queued", state };
           }
           await saveJob(job, state, progressFor(state, "running", "Retrying level " + item.id + " after an upstream error."));
           operations++;
@@ -546,9 +602,12 @@ async function processJob(job) {
       } catch (error) {
         task.attempts = Number(task.attempts || 0) + 1;
         if (task.attempts >= 3) {
-          addWarning(state, "Could not resolve creator profile " + String(item.name || item.id) + ": " + String(error?.message || error));
-          state.inputQueue.shift();
-          state.inputsProcessed++;
+          task.nextAttemptAt = Date.now() + 5 * 60 * 1000;
+          addWarning(state, "Creator profile " + String(item.name || item.id) + " is temporarily unavailable; the input is preserved for retry: " + String(error?.message || error));
+          await saveJob(job, state,
+            progressFor(state, "queued", "Creator profile lookup temporarily unavailable; this input will be retried after " + new Date(task.nextAttemptAt).toISOString() + "."),
+            "queued");
+          return { status: "queued", state };
         }
         await saveJob(job, state, progressFor(state, "running", "Retrying a creator profile lookup."));
         operations++;

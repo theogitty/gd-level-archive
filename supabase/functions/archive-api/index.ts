@@ -7,14 +7,6 @@ const secretKeys=JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}");
 const serviceKey=secretKeys.default||Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 if(!serviceKey)throw new Error("Supabase secret API key is not configured.");
 const db=createClient(supabaseUrl,serviceKey,{auth:{persistSession:false}});
-async function gdb(path:string){
- const r=await fetch("https://gdbrowser.com/api"+path,{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
- const t=await r.text();
- if(!r.ok)throw Error("GDBrowser returned HTTP "+r.status+": "+t.slice(0,160));
- let data:any;try{data=JSON.parse(t)}catch{throw Error("GDBrowser returned invalid JSON.")};
- if(data===-1||data==="-1"||data?.error)throw Error("GDBrowser returned no data: "+String(data?.error||data).slice(0,160));
- return data;
-}
 async function publicRateAllowed(req:Request){
  const ip=req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()||"unknown";
  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ip));
@@ -73,12 +65,6 @@ async function decodeBoomlingsGzip(encoded:string){
  try{levelData=new TextDecoder("utf-8",{fatal:true}).decode(bytes)}catch{throw Error("Decoded level data is not valid UTF-8.");}
  if(bytes.byteLength<20||!levelData.includes(",")||!levelData.includes(";"))throw Error("Decoded level data failed structural validation.");
  return {levelData,bytes};
-}
-async function normalizeInput(v:string){
- let id=v.trim();try{const u=new URL(id);if(!["gdbrowser.com","www.gdbrowser.com"].includes(u.hostname))throw Error();id=u.pathname.split("/").filter(Boolean).pop()||""}catch{}
- if(!/^[0-9]{1,12}$/.test(id))throw Error("Only numeric level IDs and GDBrowser level links are supported.");
- const d=await gdb("/level/"+encodeURIComponent(id));
- return {id:String(d.id||id),name:String(d.name||""),title:String(d.name||""),likes:Number(d.disliked?-Math.abs(Number(d.likes||0)):d.likes||0),author:String(d.author||d.creator||""),description:String(d.description||""),playerID:String(d.playerID||""),accountID:String(d.accountID||""),difficulty:String(d.difficultyFace||d.difficulty||""),length:String(d.length||""),stars:Number(d.stars||0),gameVersion:String(d.gameVersion||""),downloads:Number(d.downloads||0),version:Number(d.version||1),officialSong:Number(d.officialSong||0),customSong:String(d.customSong||"0"),twoPlayer:Boolean(d.twoPlayer),auto:String(d.difficultyFace||"").toLowerCase()==="auto",verifiedCoins:Boolean(d.verifiedCoins),starsRequested:Number(d.starsRequested||0),epicValue:Number(d.epicValue||0),demonType:Number(d.demonType||0),objects:Number(d.objects||0),timestamp:Number(d.timestamp||0),uploadDate:String(d.uploadDate||d.uploaded||d.date||d.createdAt||"")};
 }
 async function enqueueNewgroundsSongs(levelRows:any[]){
  const songs=new Map<string,{song_id:string,status:string,source_url:string,created_at:number,updated_at:number}>();

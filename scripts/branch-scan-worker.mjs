@@ -1,4 +1,5 @@
 // Durable GDLA branch-scan worker.
+import { fetchBoomlingsLevelPage, fetchBoomlingsUser } from "./boomlings-api.mjs";
 // Runs on GitHub-hosted runners. All crawl state is checkpointed in Supabase,
 // so a runner timeout or a closed browser does not lose the scan.
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -136,7 +137,24 @@ function normalizeLevel(item, profile) {
 
 async function resolveProfile(item) {
   const identifier = item.kind === "profileAccount" ? item.id : item.name;
-  const data = await gdb("/profile/" + encodeURIComponent(identifier));
+  let data = null;
+  let boomlingsError = null;
+  try {
+    data = await fetchBoomlingsUser(identifier, {
+      kind: item.kind === "profileAccount" ? "account" : "name",
+    });
+  } catch (error) {
+    boomlingsError = error;
+  }
+  if (!data) {
+    try {
+      data = await gdb("/profile/" + encodeURIComponent(identifier));
+    } catch (error) {
+      throw new Error("Geometry Dash profile lookup failed (" +
+        String(boomlingsError?.message || "Boomlings did not return a user") +
+        "); GDBrowser fallback failed (" + String(error?.message || error) + ").");
+    }
+  }
   const playerID = String(data.playerID || data.playerId || data.id || "");
   if (!/^[0-9]{1,12}$/.test(playerID)) throw new Error("Could not resolve profile " + identifier + ".");
   return {
@@ -147,40 +165,44 @@ async function resolveProfile(item) {
 }
 
 async function fetchProfileLevelPage(profile, page, searchMode = "player") {
+  let boomlingsError = null;
+  try {
+    const result = await fetchBoomlingsLevelPage(profile.playerID, page);
+    return {
+      rows: result.rows.map((row) => ({ ...row, author: row.author || profile.name,
+        accountID: row.accountID || profile.accountID })),
+      searchMode: "boomlings",
+      hasMore: result.hasMore,
+    };
+  } catch (error) {
+    boomlingsError = error;
+  }
+
   const accountID = String(profile.accountID || "");
   const hasAccountID = /^[1-9][0-9]{0,11}$/.test(accountID);
   const creatorPath = hasAccountID
     ? "/search/*?creators=" + encodeURIComponent(accountID) + "&count=500&page=" + page
     : "";
-
-  if (searchMode === "creators" && creatorPath) {
-    const data = await gdb(creatorPath);
-    return { rows: asArray(data), searchMode: "creators" };
-  }
-
-  let playerError = null;
   try {
+    if (searchMode === "creators" && creatorPath) {
+      const data = await gdb(creatorPath);
+      const rows = asArray(data);
+      return { rows, searchMode: "creators", hasMore: rows.length >= 10 };
+    }
     const data = await gdb("/search/" + encodeURIComponent(profile.playerID) +
       "?user=1&count=500&page=" + page);
     const rows = asArray(data);
-    if (rows.length || !creatorPath) return { rows, searchMode: "player" };
-  } catch (error) {
-    playerError = error;
-  }
-
-  if (creatorPath) {
-    try {
-      const data = await gdb(creatorPath);
-      return { rows: asArray(data), searchMode: "creators" };
-    } catch (error) {
-      throw new Error("Player-ID search failed (" +
-        String(playerError?.message || "returned no levels") +
-        "); creator-account search failed (" + String(error?.message || error) + ").");
+    if (rows.length || !creatorPath) {
+      return { rows, searchMode: "player", hasMore: rows.length >= 10 };
     }
+    const creatorData = await gdb(creatorPath);
+    const creatorRows = asArray(creatorData);
+    return { rows: creatorRows, searchMode: "creators", hasMore: creatorRows.length >= 10 };
+  } catch (error) {
+    throw new Error("Boomlings creator-level lookup failed (" +
+      String(boomlingsError?.message || boomlingsError) +
+      "); GDBrowser fallback failed (" + String(error?.message || error) + ").");
   }
-
-  if (playerError) throw playerError;
-  return { rows: [], searchMode: "player" };
 }
 
 async function fetchProfileLevels(item) {
@@ -196,7 +218,7 @@ async function fetchProfileLevels(item) {
       if (!levels.has(level.id)) levels.set(level.id, level);
       if (levels.size >= MAX_LEVELS_PER_PROFILE) break;
     }
-    if (rows.length < 10 || levels.size >= MAX_LEVELS_PER_PROFILE) break;
+    if (!(pageResult.hasMore ?? (rows.length >= 10)) || levels.size >= MAX_LEVELS_PER_PROFILE) break;
     await pause(800);
   }
   return { profile, levels: [...levels.values()] };
@@ -575,12 +597,15 @@ async function processJob(job) {
       }
     }
 
-    if (state.phase === "discover" && state.profileQueue.length) {
-      const task = state.profileQueue[0];
+    const profileTaskIndex = state.phase === "discover"
+      ? state.profileQueue.findIndex((task) => Number(task.nextAttemptAt || 0) <= Date.now())
+      : -1;
+    if (state.phase === "discover" && profileTaskIndex >= 0) {
+      const task = state.profileQueue[profileTaskIndex];
       try {
         const result = await fetchProfileLevels(task.item);
         const playerKey = String(result.profile.playerID);
-        state.profileQueue.shift();
+        state.profileQueue.splice(profileTaskIndex, 1);
         if (!state.scannedPlayerIDs[playerKey]) {
           state.scannedPlayerIDs[playerKey] = true;
           state.profilesScanned++;
@@ -596,21 +621,33 @@ async function processJob(job) {
         state.processedProfileKeys[String(task.item.name || task.item.id || "").toLowerCase()] = true;
         detail = "Read public levels for " + result.profile.name + ".";
       } catch (error) {
-        state.profileQueue.shift();
-        if (task.attempts < 2) state.profileQueue.push({ ...task, attempts: task.attempts + 1 });
-        else addWarning(state, "Profile lookup failed for " + String(task.item.name || task.item.id) + ": " + String(error?.message || error));
-        detail = "Retried a profile lookup after an upstream error.";
+        state.profileQueue.splice(profileTaskIndex, 1);
+        const attempts = Number(task.attempts || 0) + 1;
+        const retryTask = { ...task, attempts };
+        if (attempts >= 3) {
+          retryTask.attempts = 0;
+          retryTask.nextAttemptAt = Date.now() + 5 * 60 * 1000;
+          addWarning(state, "Profile lookup for " + String(task.item.name || task.item.id) +
+            " is temporarily unavailable; the profile remains queued: " + String(error?.message || error));
+        } else {
+          retryTask.nextAttemptAt = Date.now() + 1000;
+        }
+        state.profileQueue.push(retryTask);
+        detail = "Profile lookup failed temporarily; discovery will retry without discarding the profile.";
       }
       await saveJob(job, state, progressFor(state, "running", detail));
       operations++;
       continue;
     }
 
-    if (state.phase === "discover" && state.commentQueue.length) {
-      const task = state.commentQueue[0];
+    const commentTaskIndex = state.phase === "discover"
+      ? state.commentQueue.findIndex((task) => Number(task.nextAttemptAt || 0) <= Date.now())
+      : -1;
+    if (state.phase === "discover" && commentTaskIndex >= 0) {
+      const task = state.commentQueue[commentTaskIndex];
       try {
         const page = await fetchCommentPage(task.id, task.page);
-        state.commentQueue.shift();
+        state.commentQueue.splice(commentTaskIndex, 1);
         state.commentsScanned += page.commenters.length;
         state.commentPagesRead++;
         const source = String(page.source || "unknown");
@@ -632,19 +669,39 @@ async function processJob(job) {
         }
         detail = "Read comments page " + (task.page + 1) + " for level " + task.id + ".";
       } catch (error) {
-        state.commentQueue.shift();
-        if (task.attempts < 2) {
-          state.commentQueue.push({ ...task, attempts: task.attempts + 1 });
-        } else {
+        state.commentQueue.splice(commentTaskIndex, 1);
+        const attempts = Number(task.attempts || 0) + 1;
+        const retryTask = { ...task, attempts };
+        if (attempts >= 3) {
+          retryTask.attempts = 0;
+          retryTask.nextAttemptAt = Date.now() + 5 * 60 * 1000;
           state.commentPagesFailed++;
-          addWarning(state, "Comments unavailable for level " + task.id + ": " + String(error?.message || error));
+          addWarning(state, "Comments for level " + task.id +
+            " are temporarily unavailable; page " + task.page + " remains queued: " + String(error?.message || error));
+        } else {
+          retryTask.nextAttemptAt = Date.now() + 1000;
         }
-        detail = "Retried a comment page after an upstream error.";
+        state.commentQueue.push(retryTask);
+        detail = "Comment lookup failed temporarily; the page remains queued for retry.";
       }
       await saveJob(job, state, progressFor(state, "running", detail));
       operations++;
       await pause(1000);
       continue;
+    }
+
+    if (state.phase === "discover" && (state.profileQueue.length || state.commentQueue.length)) {
+      const nextRetryAt = Math.min(
+        ...[...state.profileQueue, ...state.commentQueue]
+          .map((task) => Number(task.nextAttemptAt || 0))
+          .filter((value) => value > Date.now())
+      );
+      await saveJob(job, state, progressFor(state, "queued",
+        "Public discovery is paused for upstream retry" +
+        (Number.isFinite(nextRetryAt) ? " until " + new Date(nextRetryAt).toISOString() : "") +
+        "; saved profiles and comment pages have been preserved."),
+        "queued");
+      return { status: "queued", state };
     }
 
     if (state.phase === "discover") {

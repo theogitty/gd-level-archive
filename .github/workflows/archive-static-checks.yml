@@ -29,6 +29,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check official Geometry Dash API helpers and parser regressions
+        run: |
+          node --check scripts/boomlings-api.mjs
+          node scripts/test-boomlings-api.mjs
       - name: Check resumable branch-scan worker syntax
         run: node --check scripts/branch-scan-worker.mjs
       - name: Check durable ID/profile submission worker syntax
