@@ -1,6 +1,12 @@
 name: Geometry Dash official API smoke test
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/boomlings-api.mjs"
+      - "scripts/gdbrowser-smoke-test.mjs"
+      - ".github/workflows/gdbrowser-smoke-test.yml"
   schedule:
     - cron: "41 8 * * 1"
   workflow_dispatch:
