@@ -131,6 +131,81 @@ async function safeArchiveCount(prefix:string){
 Deno.serve(async(req)=>{
  if(req.method==="OPTIONS")return new Response(null,{headers:cors});
  const url=new URL(req.url),path=url.pathname.replace(/\/$/,"");
+
+ if(req.method==="GET"&&path.endsWith("/database/explorer")){
+  try{
+   if(!await publicRateAllowed(req))return reply({error:"Database explorer rate limit reached. Wait a minute and try again."},429);
+   const type=String(url.searchParams.get("type")||"levels");
+   const status=String(url.searchParams.get("status")||"all");
+   const missing=url.searchParams.get("missing")==="true";
+   const page=Math.min(10000,Math.max(1,Number(url.searchParams.get("page")||1)||1));
+   const limit=Math.min(100,Math.max(10,Number(url.searchParams.get("limit")||50)||50));
+   const start=(page-1)*limit;
+   const specs:any={
+    levels:{table:"levels",id:"level_id",select:"level_id,status,title,likes,submitted_at,last_checked_at,archive_url,archived_at,last_error,level_data,metadata_json"},
+    profiles:{table:"profiles",id:"player_id",select:"player_id,username,account_id,status,source_url,submitted_at,last_checked_at,archive_url,archived_at,last_error,profile_json,icons_json"},
+    songs:{table:"newgrounds_songs",id:"song_id",select:"song_id,status,title,artist,source_url,license_url,license_code,archive_identifier,archive_url,audio_filename,metadata_filename,audio_sha256,last_checked_at,last_error,created_at,updated_at"}
+   };
+   const spec=specs[type];if(!spec)return reply({error:"Choose levels, profiles, or songs."},400);
+   let query=db.from(spec.table).select(spec.select,{count:"exact"});
+   if(status!=="all")query=query.eq("status",status);
+   if(missing){
+    if(type==="levels")query=query.or("level_data.is.null,level_data.eq.,metadata_json.is.null");
+    if(type==="profiles")query=query.or("username.is.null,username.eq.,profile_json.is.null");
+    if(type==="songs")query=query.or("audio_filename.is.null,audio_filename.eq.,metadata_filename.is.null,metadata_filename.eq.");
+   }
+   query=query.order(type==="songs"?"created_at":"submitted_at",{ascending:false}).range(start,start+limit-1);
+   const {data,error,count}=await query;if(error)throw error;
+   const rows=(data||[]).map((row:any)=>{
+    if(type==="levels"){
+     const {level_data,metadata_json,...safe}=row;
+     return {...safe,hasLevelData:typeof level_data==="string"&&level_data.length>0,hasMetadata:!!metadata_json};
+    }
+    if(type==="profiles"){
+     const {profile_json,icons_json,...safe}=row;
+     return {...safe,hasProfileData:!!profile_json,hasIcons:Array.isArray(icons_json)&&icons_json.length>0};
+    }
+    return {...row,hasAudio:!!row.audio_filename,hasMetadata:!!row.metadata_filename};
+   });
+   return reply({ok:true,type,page,limit,total:Number(count||0),rows});
+  }catch(e){console.error("database explorer",e);return reply({ok:false,error:"Could not load database records: "+String((e as any)?.message||e).slice(0,200)},502)}
+ }
+
+ if(req.method==="GET"&&path.endsWith("/database/ia-not-cleared")){
+  try{
+   if(!await publicRateAllowed(req))return reply({error:"IA reconciliation rate limit reached. Wait a minute and try again."},429);
+   const page=Math.min(10000,Math.max(1,Number(url.searchParams.get("page")||1)||1));
+   const params=new URLSearchParams({
+    q:"_uploader_useritem:@gd_level_archive_ AND identifier:gd-level-archive-*",
+    output:"json",rows:"100",page:String(page),"sort[]":"identifier asc"
+   });
+   for(const field of ["identifier","title","date"])params.append("fl[]",field);
+   const response=await fetch("https://archive.org/advancedsearch.php?"+params.toString(),{headers:{accept:"application/json"},signal:AbortSignal.timeout(20000)});
+   if(!response.ok)throw Error("Internet Archive search returned HTTP "+response.status+".");
+   const result:any=await response.json();
+   const docs=Array.isArray(result?.response?.docs)?result.response.docs:[];
+   const ids=docs.map((item:any)=>String(item.identifier||"").replace(/^gd-level-archive-/,"")).filter((id:string)=>/^[0-9]{1,12}$/.test(id));
+   const {data,error}=ids.length?await db.from("levels").select("level_id,status,title,archive_url,level_data,metadata_json").in("level_id",ids):{data:[],error:null};
+   if(error)throw error;
+   const byId=new Map((data||[]).map((row:any)=>[String(row.level_id),row]));
+   const rows=docs.flatMap((item:any)=>{
+    const identifier=String(item.identifier||"");
+    const id=identifier.replace(/^gd-level-archive-/,"");
+    if(!/^[0-9]{1,12}$/.test(id))return [];
+    const row:any=byId.get(id)||null;
+    if(row?.status==="uploaded")return [];
+    return [{
+     levelId:id,title:String(item.title||row?.title||identifier),identifier,
+     iaUrl:"https://archive.org/details/"+encodeURIComponent(identifier),
+     supabaseStatus:row?.status||"missing_from_supabase",
+     inSupabase:!!row,hasLevelData:!!(row?.level_data&&String(row.level_data).length),
+     hasMetadata:!!row?.metadata_json,archiveUrl:row?.archive_url||null
+    }];
+   });
+   return reply({ok:true,page,pageSize:100,totalIA:Number(result?.response?.numFound||0),rows,hasMore:page*100<Number(result?.response?.numFound||0)});
+  }catch(e){console.error("IA reconciliation",e);return reply({ok:false,error:"Could not reconcile Internet Archive levels with Supabase: "+String((e as any)?.message||e).slice(0,200)},502)}
+ }
+
  if(req.method==="GET"&&path.endsWith("/health")){
   try{
    const statusQueries=[
