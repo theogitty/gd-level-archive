@@ -29,9 +29,11 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 .archive-level-version-meta span{font-size:11px;color:#92929c;overflow-wrap:anywhere}
 .archive-level-version a{flex-shrink:0;color:#d9e2ff}
 @media(max-width:520px){.archive-level-version{align-items:flex-start;flex-direction:column}.archive-level-dialog{padding:16px}}
+
+.database-tabs{display:flex;gap:8px;margin:0 0 18px}.database-tabs button{margin:0}.database-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;align-items:end;margin:16px 0}.database-controls label{display:grid;gap:6px;color:#aaa;font-size:12px}.database-controls select{width:100%;padding:10px;border:1px solid #34343d;border-radius:9px;background:#15151b;color:#eee;font:inherit}.database-check{display:flex!important;align-items:center;gap:8px;min-height:40px}.database-check input{accent-color:#ddd}.database-table-wrap{width:100%;overflow:auto;border:1px solid #292930;border-radius:10px}.database-table{width:100%;min-width:760px;border-collapse:collapse;font-size:12px;text-align:left}.database-table th,.database-table td{padding:10px 11px;border-bottom:1px solid #292930;vertical-align:top;max-width:320px;overflow-wrap:anywhere}.database-table th{position:sticky;top:0;background:#17171e;color:#aaa}.database-table td{color:#ddd;line-height:1.45}.database-table a{color:#b9c9ef;text-decoration:underline}.database-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px}.database-footer button{margin:0 0 0 6px}main{width:min(100%,1200px)}
 </style></head><body><main><header><a href="https://github.com/theogitty/gd-level-archive/blob/main/GETTING-STARTED.md" target="_blank" rel="noopener">Getting started</a><a href="https://archive.org/details/@gd_level_archive_" target="_blank" rel="noopener">Internet Archive profile</a></header>
 <!-- Local save import support enabled; deploy revision 2026-12-12 -->
-<h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
+<nav class="database-tabs" aria-label="Main views"><button id="archiveTabButton" type="button" aria-pressed="true">Archive</button><button id="databaseTabButton" type="button" aria-pressed="false" class="secondary-button">Database Explorer</button></nav><div id="archiveTabPanel"><h1>GD Level Archive</h1><p id="archiveHealth" role="status" aria-live="polite">Checking archive status…</p>
 <section aria-labelledby="archive-search-heading">
 <h2 id="archive-search-heading">Search the archive</h2>
 <p>Search public Geometry Dash levels, player profiles, and linked Newgrounds song records uploaded to the Internet Archive.</p>
@@ -97,7 +99,19 @@ input[type=file]{display:block;width:100%;margin-top:12px;padding:12px;border:1p
 <div class="manual-sheet-footer"><span id="manualPendingCount" class="manual-sheet-count"></span><button id="manualPendingCsv" type="button" disabled>Download spreadsheet (.csv)</button></div>
 <p class="note">The CSV opens in spreadsheet applications such as Excel and Google Sheets. It contains every manually added pending row, including rows hidden by the on-page search filter. “Missing playable level data” means the uploader has no complete level string to convert into an archive file; it is not an Internet Archive upload failure.</p>
 </section>
-</main><script>
+</div><section id="databaseTabPanel" hidden aria-labelledby="database-heading"><h1 id="database-heading">Database Explorer</h1>
+<p>Browse the live Supabase inventory, filter missing fields and upload states, or compare Internet Archive level items against their Supabase records.</p>
+<div class="database-controls">
+ <label>View<select id="databaseMode"><option value="database">Database records</option><option value="ia">Levels on Internet Archive not cleared in Supabase</option></select></label>
+ <label>Table<select id="databaseType"><option value="levels">Levels</option><option value="profiles">Profiles</option><option value="songs">Songs</option></select></label>
+ <label>Status<select id="databaseStatus"><option value="all">All statuses</option><option value="pending">Pending</option><option value="uploaded">Uploaded</option><option value="failed">Failed</option><option value="invalid">Invalid</option><option value="restricted">Restricted</option><option value="permission_required">Permission required</option><option value="unavailable">Unavailable</option></select></label>
+ <label class="database-check"><input id="databaseMissing" type="checkbox"> Missing data only</label>
+ <button id="databaseRefresh" type="button">Refresh</button>
+</div>
+<p id="databaseStatusText" role="status" aria-live="polite">Choose a view and load records.</p>
+<div class="database-table-wrap"><table class="database-table"><thead id="databaseHead"></thead><tbody id="databaseRows"><tr><td class="manual-sheet-empty">No records loaded.</td></tr></tbody></table></div>
+<div class="database-footer"><span id="databaseCount" class="manual-sheet-count"></span><div><button id="databasePrev" class="secondary-button" type="button" disabled>Previous</button><button id="databaseNext" class="secondary-button" type="button" disabled>Next</button></div></div>
+<p class="note">The IA reconciliation view checks Internet Archive level identifiers against Supabase. Rows marked “missing_from_supabase” exist on IA but have no matching levels row; other rows show the current Supabase status. The explorer never returns full playable level payloads or profile JSON.</p></section></main><script>
 const API="https://ripiqfcdurmdwgawgbva.supabase.co/functions/v1/archive-api";
 const healthLabel=document.getElementById("archiveHealth");
 const forceUploadButton=document.getElementById("forceUpload"),forceUploadStatus=document.getElementById("forceUploadStatus"),manualUploadPassphrase=document.getElementById("manualUploadPassphrase");
@@ -784,4 +798,72 @@ async function loadManualPendingSheet(){
 manualPendingSearch.addEventListener("input",renderManualPendingSheet);
 manualPendingRefresh.addEventListener("click",loadManualPendingSheet);
 loadManualPendingSheet();
+
+const archiveTabButton=document.getElementById("archiveTabButton"),databaseTabButton=document.getElementById("databaseTabButton");
+const archiveTabPanel=document.getElementById("archiveTabPanel"),databaseTabPanel=document.getElementById("databaseTabPanel");
+function showMainTab(tab){
+ const database=tab==="database";
+ archiveTabPanel.hidden=database;databaseTabPanel.hidden=!database;
+ archiveTabButton.setAttribute("aria-pressed",String(!database));databaseTabButton.setAttribute("aria-pressed",String(database));
+ archiveTabButton.classList.toggle("secondary-button",database);databaseTabButton.classList.toggle("secondary-button",!database);
+ if(database&&!databaseLoaded)loadDatabasePage();
+}
+archiveTabButton.addEventListener("click",()=>showMainTab("archive"));
+databaseTabButton.addEventListener("click",()=>showMainTab("database"));
+const databaseMode=document.getElementById("databaseMode"),databaseType=document.getElementById("databaseType"),databaseStatus=document.getElementById("databaseStatus"),databaseMissing=document.getElementById("databaseMissing");
+const databaseStatusText=document.getElementById("databaseStatusText"),databaseHead=document.getElementById("databaseHead"),databaseRows=document.getElementById("databaseRows"),databaseCount=document.getElementById("databaseCount");
+const databasePrev=document.getElementById("databasePrev"),databaseNext=document.getElementById("databaseNext");
+let databasePage=1,databaseLoaded=false,databaseHasMore=false;
+function dbCell(value){const td=document.createElement("td");td.textContent=value==null||value===""?"—":String(value);return td}
+function dbLink(url,label){const td=document.createElement("td");if(url){const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=label;td.append(a)}else td.textContent="—";return td}
+function dbHeaders(labels){const tr=document.createElement("tr");for(const label of labels){const th=document.createElement("th");th.textContent=label;tr.append(th)}databaseHead.replaceChildren(tr)}
+function dbEmpty(message){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=8;td.className="manual-sheet-empty";td.textContent=message;tr.append(td);databaseRows.replaceChildren(tr)}
+function renderDatabaseRows(rows,mode){
+ databaseRows.replaceChildren();
+ if(!rows.length){dbEmpty(mode==="ia"?"No IA levels on this page are awaiting Supabase reconciliation.":"No matching database records.");return}
+ for(const row of rows){
+  const tr=document.createElement("tr");
+  if(mode==="ia"){
+   tr.append(dbCell(row.levelId),dbCell(row.title),dbCell(row.supabaseStatus),dbCell(row.inSupabase?"Yes":"No"),dbCell(row.hasLevelData?"Yes":"No"),dbCell(row.hasMetadata?"Yes":"No"),dbLink(row.iaUrl,"Open IA"));
+  }else if(databaseType.value==="levels"){
+   tr.append(dbCell(row.level_id),dbCell(row.title),dbCell(row.status),dbCell(row.likes),dbCell(row.hasLevelData?"Yes":"No"),dbCell(row.hasMetadata?"Yes":"No"),dbCell(row.last_error),dbLink(row.archive_url,"Open IA"));
+  }else if(databaseType.value==="profiles"){
+   tr.append(dbCell(row.player_id),dbCell(row.username),dbCell(row.account_id),dbCell(row.status),dbCell(row.hasProfileData?"Yes":"No"),dbCell(row.hasIcons?"Yes":"No"),dbCell(row.last_error),dbLink(row.archive_url,"Open IA"));
+  }else{
+   tr.append(dbCell(row.song_id),dbCell(row.title),dbCell(row.artist),dbCell(row.status),dbCell(row.hasAudio?"Yes":"No"),dbCell(row.hasMetadata?"Yes":"No"),dbCell(row.last_error),dbLink(row.archive_url,"Open IA"));
+  }
+  databaseRows.append(tr);
+ }
+}
+async function loadDatabasePage(){
+ const mode=databaseMode.value,type=databaseType.value;
+ databaseLoaded=true;databaseRefresh.disabled=true;databaseStatusText.textContent="Loading live database inventory…";
+ const params=new URLSearchParams({page:String(databasePage)});
+ const endpoint=mode==="ia"?"/database/ia-not-cleared":"/database/explorer";
+ if(mode==="ia"){databaseType.disabled=true;databaseStatus.disabled=true;databaseMissing.disabled=true;dbHeaders(["Level ID","IA title","Supabase status","In Supabase","Playable data","Metadata","Internet Archive"])}
+ else{
+  databaseType.disabled=false;databaseStatus.disabled=false;databaseMissing.disabled=false;
+  params.set("type",type);params.set("status",databaseStatus.value);params.set("missing",String(databaseMissing.checked));params.set("limit","50");
+  dbHeaders(type==="levels"?["Level ID","Title","Status","Likes","Playable data","Metadata","Last error","Internet Archive"]:
+   type==="profiles"?["Player ID","Username","Account ID","Status","Profile data","Icons","Last error","Internet Archive"]:
+   ["Song ID","Title","Artist","Status","Audio","Metadata","Last error","Internet Archive"]);
+ }
+ try{
+  const response=await fetch(API+endpoint+"?"+params.toString(),{cache:"no-store"}),data=await response.json();
+  if(!response.ok||!data.ok)throw Error(data.error||"Database request failed.");
+  renderDatabaseRows(data.rows||[],mode);
+  databaseHasMore=mode==="ia"?!!data.hasMore:(databasePage*data.limit)<data.total;
+  databaseCount.textContent=mode==="ia"?(data.rows.length+" awaiting reconciliation on this page · "+Number(data.totalIA||0).toLocaleString()+" IA level items total"):
+   Number(data.total||0).toLocaleString()+" matching records · page "+databasePage;
+  databaseStatusText.textContent=mode==="ia"?"Showing IA level items that are not marked uploaded in Supabase.":"Live Supabase records · "+type;
+ }catch(error){dbEmpty("Could not load records.");databaseStatusText.textContent=String(error?.message||error);databaseCount.textContent=""}
+ finally{databaseRefresh.disabled=false;databasePrev.disabled=databasePage<=1;databaseNext.disabled=!databaseHasMore}
+}
+document.getElementById("databaseRefresh").addEventListener("click",()=>loadDatabasePage());
+databaseMode.addEventListener("change",()=>{databasePage=1;loadDatabasePage()});
+databaseType.addEventListener("change",()=>{databasePage=1;loadDatabasePage()});
+databaseStatus.addEventListener("change",()=>{databasePage=1;loadDatabasePage()});
+databaseMissing.addEventListener("change",()=>{databasePage=1;loadDatabasePage()});
+databasePrev.addEventListener("click",()=>{if(databasePage>1){databasePage--;loadDatabasePage()}});
+databaseNext.addEventListener("click",()=>{if(databaseHasMore){databasePage++;loadDatabasePage()}});
 </script></body></html>
